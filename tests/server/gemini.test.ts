@@ -1,0 +1,48 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGeminiService } from '../../server/src/services/gemini.js';
+import { assistantContext } from '../fixtures';
+
+function geminiResponse(text: string, status = 200) {
+  return new Response(
+    JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }),
+    { status, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
+const structured = JSON.stringify({
+  answer: 'Keep the morning walk short and choose a park route away from traffic.',
+  bullets: ['Move exercise indoors if the index rises', 'Keep windows closed', 'Combine errands'],
+  bestWindow: '07:00–09:00',
+  confidence: 'medium',
+});
+
+describe('Gemini service', () => {
+  it('returns structured JSON advice and keeps the API key out of the payload', async () => {
+    const mock = vi.fn().mockResolvedValue(geminiResponse(structured));
+    const fetchImpl = mock as unknown as typeof fetch;
+    const service = createGeminiService({ apiKey: 'test-secret', model: 'gemini-3.5-flash-lite', timeoutMs: 5000, fetchImpl });
+    const advice = await service.advise(assistantContext);
+    expect(service.isConfigured).toBe(true);
+    expect(advice.fallback).toBe(false);
+    expect(advice.bullets).toHaveLength(3);
+    expect(advice.bestWindow).toBe('07:00–09:00');
+    const init = mock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.stringify(init.headers)).toContain('test-secret');
+    expect(JSON.stringify(init.body)).not.toContain('test-secret');
+  });
+
+  it('falls back safely when the provider returns invalid JSON', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(geminiResponse('not json')) as unknown as typeof fetch;
+    const service = createGeminiService({ apiKey: 'test-secret', model: 'gemini-3.5-flash-lite', timeoutMs: 5000, fetchImpl });
+    const advice = await service.advise(assistantContext);
+    expect(advice.fallback).toBe(true);
+    expect(advice.notice).toMatch(/temporarily unavailable/i);
+  });
+
+  it('uses deterministic guidance without an API key', async () => {
+    const service = createGeminiService({ apiKey: '', model: 'gemini-3.5-flash-lite', timeoutMs: 5000 });
+    const advice = await service.advise(assistantContext);
+    expect(advice.fallback).toBe(true);
+    expect(advice.notice).toMatch(/not configured/i);
+  });
+});

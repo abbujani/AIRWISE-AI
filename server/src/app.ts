@@ -1,0 +1,217 @@
+import cors from 'cors';
+import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
+import { ZodError, type ZodType } from 'zod';
+import { categoryForAqi } from '../../shared/aqi.js';
+import { buildDailyPlan, deterministicAdvice } from '../../shared/planning.js';
+import type { AirQualityData, AssistantContext, FamilyProfile } from '../../shared/types.js';
+import { TtlCache } from './cache.js';
+import { allowedOrigins, type AppConfig } from './config.js';
+import { createGeminiService, type GeminiService } from './services/gemini.js';
+import { createOpenMeteoClient, unavailableAirQuality, type OpenMeteoClient } from './services/openMeteo.js';
+import {
+  aqiQuerySchema,
+  assistantBodySchema,
+  placeQuerySchema,
+  planBodySchema,
+} from './validation.js';
+
+export interface AppDependencies {
+  airClient?: OpenMeteoClient;
+  aiService?: GeminiService;
+  now?: () => Date;
+}
+
+function validate<T>(schema: ZodType<T>, value: unknown): T {
+  return schema.parse(value);
+}
+
+/** Centralised safe error handler - internal messages never reach clients. */
+export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
+  if (error instanceof ZodError) {
+    res.status(400).json({
+      error: 'Invalid request',
+      details: error.issues.slice(0, 6).map((issue) => ({
+        field: issue.path.join('.') || 'request',
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+  const status = typeof error === 'object' && error !== null && 'status' in error && error.status === 413 ? 413 : 500;
+  if (status === 500) {
+    const message = error instanceof Error ? error.message.slice(0, 160) : 'unknown';
+    console.error(`[airwise-api] request failed: ${message}`);
+  }
+  res.status(status).json({ error: status === 413 ? 'Payload too large' : 'Request could not be completed' });
+};
+
+export function createApp(config: AppConfig, deps: AppDependencies = {}) {
+  const app = express();
+  const airClient = deps.airClient ?? createOpenMeteoClient({
+    airBase: config.AIR_QUALITY_API_BASE,
+    geoBase: config.GEOCODING_API_BASE,
+    timeoutMs: config.PROVIDER_TIMEOUT_MS,
+  });
+  const aiService = deps.aiService ?? createGeminiService({
+    apiKey: config.GEMINI_API_KEY,
+    model: config.GEMINI_MODEL,
+    timeoutMs: config.AI_TIMEOUT_MS,
+  });
+  const cache = new TtlCache(config.API_CACHE_TTL_MS);
+  const now = deps.now ?? (() => new Date());
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowedOrigins(config).includes(origin)) return callback(null, true);
+        return callback(new Error('Origin not allowed'));
+      },
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type'],
+      maxAge: 600,
+    }),
+  );
+  app.use(express.json({ limit: '48kb' }));
+
+  if (config.RATE_LIMIT_ENABLED !== false) {
+    app.use(
+      '/api',
+      rateLimit({
+        windowMs: 15 * 60 * 1000,
+        limit: 240,
+        standardHeaders: 'draft-7',
+        legacyHeaders: false,
+        message: { error: 'Too many requests. Please try again shortly.' },
+      }),
+    );
+  }
+
+  const aiLimiter: RequestHandler =
+    config.RATE_LIMIT_ENABLED === false
+      ? (_req, _res, next) => next()
+      : rateLimit({
+          windowMs: 15 * 60 * 1000,
+          limit: 20,
+          standardHeaders: 'draft-7',
+          legacyHeaders: false,
+          message: { error: 'Assistant rate limit reached. Please try again shortly.' },
+        });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      aiConfigured: aiService.isConfigured,
+      airProvider: 'Open-Meteo (CAMS ensemble)',
+      timestamp: now().toISOString(),
+    });
+  });
+
+  app.get('/api/places', async (req, res, next) => {
+    try {
+      const { q } = validate(placeQuerySchema, req.query);
+      const key = `places:${q.toLowerCase()}`;
+      const cached = cache.get<Awaited<ReturnType<OpenMeteoClient['searchCities']>>>(key);
+      if (cached) return res.json({ results: cached });
+      const results = await cache.dedupe(key, () => airClient.searchCities(q));
+      cache.set(key, results);
+      return res.json({ results });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.get('/api/aqi', async (req, res, next) => {
+    try {
+      const query = validate(aqiQuerySchema, req.query);
+      const location = {
+        id: `${query.lat.toFixed(3)},${query.lon.toFixed(3)}`,
+        name: query.name ?? 'Selected location',
+        region: query.region,
+        country: query.country,
+        latitude: query.lat,
+        longitude: query.lon,
+      };
+      const key = `aqi:${location.latitude.toFixed(3)}:${location.longitude.toFixed(3)}`;
+      const cached = cache.get<AirQualityData>(key);
+      if (cached && query.refresh !== 'true') return res.json(cached);
+
+      const load = async (): Promise<AirQualityData> => {
+        try {
+          const data = await airClient.fetchAirQuality(location);
+          cache.set(key, data);
+          return data;
+        } catch (providerError) {
+          const message = providerError instanceof Error ? providerError.message.slice(0, 120) : 'unknown error';
+          const fallback = cached
+            ? { ...cached, live: true, stale: true, notes: [...cached.notes, `Refresh failed: ${message}. Showing cached values.`] }
+            : unavailableAirQuality(location, message);
+          cache.set(key, fallback);
+          cache.markStale(key);
+          return fallback;
+        }
+      };
+
+      const data = query.refresh === 'true' ? await load() : await cache.dedupe(key, load);
+      return res.json(data);
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.post('/api/assistant', aiLimiter, async (req, res, next) => {
+    try {
+      const { context: raw } = validate(assistantBodySchema, req.body);
+      const context: AssistantContext = {
+        ...raw,
+        location: { ...raw.location, id: raw.location.id ?? 'selected', name: raw.location.name ?? 'Selected location' },
+        category: categoryForAqi(raw.aqi),
+        history: raw.history.slice(-6),
+      };
+      const advice = await aiService.advise(context);
+      return res.json(advice);
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.post('/api/plan', (req, res, next) => {
+    try {
+      const { data: raw, profile } = validate(planBodySchema, req.body);
+      const data: AirQualityData = {
+        ...raw,
+        location: { ...raw.location, id: raw.location.id ?? 'selected', name: raw.location.name ?? 'Selected location' },
+        standard: 'US EPA AQI (as provided by Open-Meteo)',
+        category: categoryForAqi(raw.aqi),
+        source: 'Open-Meteo Air Quality API (CAMS ensemble)',
+        sourceUrl: 'https://open-meteo.com/en/docs/air-quality-api',
+        live: !raw.stale,
+      };
+      return res.json(buildDailyPlan(data, profile as FamilyProfile, now()));
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.post('/api/guidance', (req, res, next) => {
+    try {
+      const { context: raw } = validate(assistantBodySchema, req.body);
+      return res.json(
+        deterministicAdvice({
+          ...raw,
+          location: { ...raw.location, id: raw.location.id ?? 'selected', name: raw.location.name ?? 'Selected location' },
+          category: categoryForAqi(raw.aqi),
+        }),
+      );
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.use(errorHandler);
+  return app;
+}

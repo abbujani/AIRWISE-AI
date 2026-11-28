@@ -1,0 +1,128 @@
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../../server/src/app.js';
+import { loadConfig } from '../../server/src/config.js';
+import { createOpenMeteoClient } from '../../server/src/services/openMeteo.js';
+import type { OpenMeteoClient } from '../../server/src/services/openMeteo.js';
+import { assistantContext, profile, sampleAirQuality } from '../fixtures';
+
+const config = loadConfig({
+  NODE_ENV: 'test',
+  ALLOWED_ORIGINS: 'http://localhost:5173',
+  RATE_LIMIT_ENABLED: 'false',
+});
+
+const fakeAir: OpenMeteoClient = {
+  async fetchAirQuality() {
+    return sampleAirQuality;
+  },
+  async searchCities() {
+    return [
+      {
+        id: '1',
+        name: 'Delhi',
+        region: 'Delhi',
+        country: 'India',
+        latitude: 28.6139,
+        longitude: 77.209,
+      },
+    ];
+  },
+};
+
+function appWith(overrides: Partial<OpenMeteoClient> = {}) {
+  return createApp(config, { airClient: { ...fakeAir, ...overrides } });
+}
+
+describe('API endpoints', () => {
+  it('reports health and AI configuration without exposing secrets', async () => {
+    const response = await request(appWith()).get('/api/health');
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ status: 'ok', aiConfigured: false });
+    expect(JSON.stringify(response.body)).not.toContain('key');
+  });
+
+  it('returns provider air quality with deterministic category', async () => {
+    const response = await request(appWith()).get('/api/aqi?lat=28.6139&lon=77.209&name=Delhi');
+    expect(response.status).toBe(200);
+    expect(response.body.aqi).toBe(168);
+    expect(response.body.category.level).toBe('unhealthy');
+    expect(response.body.live).toBe(true);
+  });
+
+  it('rejects invalid coordinates and short city queries', async () => {
+    const badCoords = await request(appWith()).get('/api/aqi?lat=120&lon=77.209&name=Delhi');
+    expect(badCoords.status).toBe(400);
+    expect(badCoords.body.details[0].field).toBe('lat');
+    const badQuery = await request(appWith()).get('/api/places?q=a');
+    expect(badQuery.status).toBe(400);
+  });
+
+  it('geocodes city searches', async () => {
+    const response = await request(appWith()).get('/api/places?q=del');
+    expect(response.status).toBe(200);
+    expect(response.body.results[0].name).toBe('Delhi');
+  });
+
+  it('serves deterministic assistant guidance when Gemini is absent', async () => {
+    const response = await request(appWith())
+      .post('/api/assistant')
+      .send({
+        context: {
+          ...assistantContext,
+          category: { level: 'good', label: 'Wrong', range: '0–50', explanation: 'x', guidance: 'y' },
+        },
+      });
+    expect(response.status).toBe(200);
+    expect(response.body.fallback).toBe(true);
+    expect(response.body.notice).toMatch(/not configured/i);
+    expect(response.body.dataUsed.join(' ')).toContain('Unhealthy');
+  });
+
+  it('validates assistant input', async () => {
+    const response = await request(appWith()).post('/api/assistant').send({ context: { question: '' } });
+    expect(response.status).toBe(400);
+  });
+
+  it('builds a five-block daily plan', async () => {
+    const response = await request(appWith()).post('/api/plan').send({ data: sampleAirQuality, profile });
+    expect(response.status).toBe(200);
+    expect(response.body.blocks).toHaveLength(5);
+    expect(response.body.blocks[2].mode).toBe('commute');
+  });
+
+  it('labels provider failures as unavailable without fabricated values', async () => {
+    const failing = createApp(config, {
+      airClient: {
+        ...fakeAir,
+        async fetchAirQuality() {
+          throw new Error('provider down');
+        },
+      },
+    });
+    const response = await request(failing).get('/api/aqi?lat=28.6139&lon=77.209&name=Delhi');
+    expect(response.status).toBe(200);
+    expect(response.body.live).toBe(false);
+    expect(response.body.aqi).toBeNull();
+    expect(response.body.notes[0]).toMatch(/No example readings are substituted/);
+  });
+
+  it('applies the assistant rate limit when enabled', async () => {
+    const limitedConfig = loadConfig({
+      NODE_ENV: 'test',
+      RATE_LIMIT_ENABLED: 'true',
+      GEMINI_API_KEY: '',
+    });
+    const app = createApp(limitedConfig, { airClient: fakeAir });
+    let lastStatus = 200;
+    for (let index = 0; index < 21; index += 1) {
+      const response = await request(app).post('/api/assistant').send({ context: assistantContext });
+      lastStatus = response.status;
+    }
+    expect(lastStatus).toBe(429);
+  });
+
+  it('uses the real Open-Meteo request builder for geocoding base URLs', () => {
+    expect(createOpenMeteoClient({ airBase: 'https://example.com', geoBase: 'https://example.org', timeoutMs: 1000 })).toBeTruthy();
+  });
+});
