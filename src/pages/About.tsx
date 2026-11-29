@@ -40,6 +40,12 @@ export function About() {
           <a className="ml-4 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300" href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noreferrer">
             Geocoding API <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
+          <a className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300" href="https://www.bigdatacloud.com/en/products/free-api/reverse-geocode-client-api" target="_blank" rel="noreferrer">
+            Reverse geocoding <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+          <p className="mt-3 text-xs leading-relaxed text-muted">
+            Search any city or area worldwide, browse Indian states/UTs, or use your current location. Device coordinates are used only to fetch a city/state label and are never stored.
+          </p>
         </Card>
 
         <Card className="p-5">

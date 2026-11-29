@@ -132,7 +132,7 @@ export function Landing() {
           </div>
           <ol className="space-y-4">
             {[
-              ['1', 'Pick a city', 'Search any city or keep the default location. Readings come from Open-Meteo CAMS data.'],
+              ['1', 'Pick a place', 'Search any city or area, browse by Indian state, or use your current location. Readings come from Open-Meteo CAMS data.'],
               ['2', 'Review the plan', 'The planner highlights a lower-index window and indoor alternatives for poor-air days.'],
               ['3', 'Ask a question', 'The assistant uses current readings, forecast hours and your household preferences.'],
             ].map(([number, title, text]) => (

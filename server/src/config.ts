@@ -14,6 +14,10 @@ const schema = z.object({
   GEMINI_MODEL: z.string().trim().min(1).max(80).default('gemini-3.5-flash-lite'),
   AIR_QUALITY_API_BASE: z.string().url().default('https://air-quality-api.open-meteo.com'),
   GEOCODING_API_BASE: z.string().url().default('https://geocoding-api.open-meteo.com'),
+  REVERSE_GEOCODE_API_BASE: z
+    .string()
+    .url()
+    .default('https://api.bigdatacloud.net/data/reverse-geocode-client'),
   API_CACHE_TTL_MS: z.coerce.number().int().min(0).max(3_600_000).default(600_000),
   AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(12_000),
   PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(8_000),

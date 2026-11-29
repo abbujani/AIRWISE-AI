@@ -5,21 +5,24 @@ import { rateLimit } from 'express-rate-limit';
 import { ZodError, type ZodType } from 'zod';
 import { categoryForAqi } from '../../shared/aqi.js';
 import { buildDailyPlan, deterministicAdvice } from '../../shared/planning.js';
-import type { AirQualityData, AssistantContext, FamilyProfile } from '../../shared/types.js';
+import type { AirQualityData, AssistantContext, CityResult, FamilyProfile } from '../../shared/types.js';
 import { TtlCache } from './cache.js';
 import { allowedOrigins, type AppConfig } from './config.js';
 import { createGeminiService, type GeminiService } from './services/gemini.js';
 import { createOpenMeteoClient, unavailableAirQuality, type OpenMeteoClient } from './services/openMeteo.js';
+import { createReverseGeocodeClient, type ReverseGeocodeClient } from './services/reverseGeocode.js';
 import {
   aqiQuerySchema,
   assistantBodySchema,
   placeQuerySchema,
   planBodySchema,
+  reverseQuerySchema,
 } from './validation.js';
 
 export interface AppDependencies {
   airClient?: OpenMeteoClient;
   aiService?: GeminiService;
+  reverseClient?: ReverseGeocodeClient;
   now?: () => Date;
 }
 
@@ -58,6 +61,10 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
     apiKey: config.GEMINI_API_KEY,
     model: config.GEMINI_MODEL,
     timeoutMs: config.AI_TIMEOUT_MS,
+  });
+  const reverseClient = deps.reverseClient ?? createReverseGeocodeClient({
+    baseUrl: config.REVERSE_GEOCODE_API_BASE,
+    timeoutMs: config.PROVIDER_TIMEOUT_MS,
   });
   const cache = new TtlCache(config.API_CACHE_TTL_MS);
   const now = deps.now ?? (() => new Date());
@@ -120,6 +127,22 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
       const results = await cache.dedupe(key, () => airClient.searchCities(q));
       cache.set(key, results);
       return res.json({ results });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.get('/api/reverse-geocode', async (req, res, next) => {
+    try {
+      const { lat, lon } = validate(reverseQuerySchema, req.query);
+      const key = `reverse:${lat.toFixed(4)}:${lon.toFixed(4)}`;
+      const cached = cache.get<CityResult>(key);
+      if (cached) return res.json(cached);
+      const result = await cache.dedupe(key, () =>
+        reverseClient.lookup({ latitude: lat, longitude: lon }),
+      );
+      cache.set(key, result);
+      return res.json(result);
     } catch (error) {
       return next(error);
     }

@@ -4,6 +4,7 @@ import { createApp } from '../../server/src/app.js';
 import { loadConfig } from '../../server/src/config.js';
 import { createOpenMeteoClient } from '../../server/src/services/openMeteo.js';
 import type { OpenMeteoClient } from '../../server/src/services/openMeteo.js';
+import type { ReverseGeocodeClient } from '../../server/src/services/reverseGeocode.js';
 import { assistantContext, profile, sampleAirQuality } from '../fixtures';
 
 const config = loadConfig({
@@ -27,6 +28,19 @@ const fakeAir: OpenMeteoClient = {
         longitude: 77.209,
       },
     ];
+  },
+};
+
+const fakeReverse: ReverseGeocodeClient = {
+  async lookup() {
+    return {
+      id: '28.6139,77.2090',
+      name: 'New Delhi',
+      region: 'Delhi',
+      country: 'India',
+      latitude: 28.6139,
+      longitude: 77.209,
+    };
   },
 };
 
@@ -62,6 +76,15 @@ describe('API endpoints', () => {
     const response = await request(appWith()).get('/api/places?q=del');
     expect(response.status).toBe(200);
     expect(response.body.results[0].name).toBe('Delhi');
+  });
+
+  it('reverse geocodes current device coordinates with state and country', async () => {
+    const app = createApp(config, { airClient: fakeAir, reverseClient: fakeReverse });
+    const response = await request(app).get('/api/reverse-geocode?lat=28.6139&lon=77.209');
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ name: 'New Delhi', region: 'Delhi', country: 'India' });
+    const invalid = await request(app).get('/api/reverse-geocode?lat=120&lon=77.209');
+    expect(invalid.status).toBe(400);
   });
 
   it('serves deterministic assistant guidance when Gemini is absent', async () => {

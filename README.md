@@ -28,6 +28,7 @@ flowchart LR
     A[Browser: React + Vite + Tailwind] -->|REST /api| B[Express API - TypeScript]
     B --> C[Open-Meteo Air Quality API]
     B --> D[Open-Meteo Geocoding API]
+    B --> D2[BigDataCloud reverse geocoding]
     B -->|server-side key| E[Google Gemini API]
     B --> F[TTL cache + in-flight dedupe]
     G[Shared TypeScript rules] --> A
@@ -48,7 +49,7 @@ Design principles:
 | Module | What it does |
 | --- | --- |
 | Landing page | Explains the problem, three objectives and how data becomes action. |
-| AQI dashboard | Current US EPA AQI, PM2.5, PM10, O₃, NO₂, CO, category, timestamp, source, hourly and daily trends, city search and refresh. |
+| AQI dashboard | Current US EPA AQI, PM2.5, PM10, O₃, NO₂, CO, category, timestamp, source, hourly and daily trends. Search any city/area worldwide, browse Indian states/UTs, or use your current location. |
 | AI family assistant | Gemini-backed conversational guidance with structured JSON, household context, short answer, bullets, best window and confidence. Deterministic fallback when unavailable. |
 | Daily planner | Pollution-aware morning, outdoor, commute, exercise and evening blocks; user-adjustable activity time, commute and outdoor preference. |
 | Indoor centre | Ventilation tied to outdoor air, HEPA guidance, low-cost filter box, kitchen capture, dust control, humidity and smoke-free rules. Each tip has what/why/when/cost/steps. |
@@ -62,7 +63,7 @@ Design principles:
 - **Frontend:** React 18, Vite 6, TypeScript (strict), Tailwind CSS 3, React Router 6, Recharts, Lucide React, Framer Motion.
 - **Backend:** Node.js 20+, Express 4, TypeScript, Zod, Helmet, CORS, express-rate-limit.
 - **AI:** Google Gemini `gemini-3.5-flash-lite` via REST with JSON response schema, server-side key, timeout and fallback.
-- **Data:** Open-Meteo Air Quality API (CAMS ensemble), Open-Meteo Geocoding API.
+- **Data:** Open-Meteo Air Quality API (CAMS ensemble), Open-Meteo Geocoding API, BigDataCloud reverse geocoding for device location labels.
 - **Testing:** Vitest, Testing Library, jsdom, Supertest.
 - **Deployment:** Vercel (static frontend + serverless API function), or any Node host for the compiled Express server.
 
@@ -98,6 +99,7 @@ Copy `.env.example` to `.env`. Variable names only are committed; no real keys a
 | `GEMINI_MODEL` | Gemini model ID | `gemini-3.5-flash-lite` |
 | `AIR_QUALITY_API_BASE` | Provider base URL | Open-Meteo air quality |
 | `GEOCODING_API_BASE` | Geocoding base URL | Open-Meteo geocoding |
+| `REVERSE_GEOCODE_API_BASE` | Device-location label provider | BigDataCloud reverse geocoding |
 | `API_CACHE_TTL_MS` | Air-quality cache lifetime | `600000` |
 | `AI_TIMEOUT_MS` | Gemini request timeout | `12000` |
 | `PROVIDER_TIMEOUT_MS` | Provider request timeout | `8000` |
@@ -119,7 +121,8 @@ All endpoints return JSON. Errors include a safe `error` string and, for validat
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | Status, AI configuration flag, provider name, timestamp. |
-| `GET` | `/api/places?q=delhi` | Debounced city search via Open-Meteo geocoding. Minimum 2 characters. |
+| `GET` | `/api/places?q=delhi` | Debounced city/area search via Open-Meteo geocoding. Minimum 2 characters. |
+| `GET` | `/api/reverse-geocode?lat=28.6&lon=77.2` | Labels browser geolocation coordinates with city and state/UT. |
 | `GET` | `/api/aqi?lat=28.6&lon=77.2&name=Delhi` | Current US AQI, concentrations, hourly and daily series. Add `refresh=true` to bypass cache. |
 | `POST` | `/api/assistant` | Body `{ context }`; validated assistant context. Returns structured `AssistantAdvice`. Rate limited. |
 | `POST` | `/api/plan` | Body `{ data, profile }`; returns deterministic daily plan. |
@@ -191,7 +194,8 @@ Serve `dist/` with a static host and proxy `/api` to the Node process, or serve 
 ## 12. Data sources and attribution
 
 - [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api) — CAMS European and global atmospheric composition ensembles.
-- [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) — city search.
+- [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) — city and area search.
+- [BigDataCloud Reverse Geocode Client API](https://www.bigdatacloud.com/en/products/free-api/reverse-geocode-client-api) — labels device coordinates for “Use my current location”. No key or personal data is stored.
 - Index standard: **US EPA AQI** (`us_aqi` variable). European AQI is not mixed into the interface.
 - CAMS data: Copernicus Atmosphere Monitoring Service, ENSEMBLE data set. Attribution is shown in the app footer and About page.
 

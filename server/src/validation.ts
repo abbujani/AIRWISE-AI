@@ -81,6 +81,11 @@ export const placeQuerySchema = z.object({
   q: z.string().transform(clean).pipe(z.string().min(2).max(80)),
 });
 
+export const reverseQuerySchema = z.object({
+  lat: z.coerce.number().finite().min(-90).max(90),
+  lon: z.coerce.number().finite().min(-180).max(180),
+});
+
 export const assistantBodySchema = z.object({
   context: z.object({
     question: text(600),

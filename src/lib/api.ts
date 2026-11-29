@@ -45,6 +45,8 @@ export const api = {
   health: () => request<{ status: string; aiConfigured: boolean; airProvider: string }>('/health'),
   places: (query: string) =>
     request<{ results: CityResult[] }>(`/places?q=${encodeURIComponent(query)}`).then((data) => data.results),
+  reverseGeocode: (latitude: number, longitude: number) =>
+    request<CityResult>(`/reverse-geocode?lat=${latitude}&lon=${longitude}`),
   airQuality: (params: { lat: number; lon: number; name: string; region?: string; country?: string }, refresh = false) => {
     const search = new URLSearchParams({
       lat: String(params.lat),
