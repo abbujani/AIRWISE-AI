@@ -1,5 +1,5 @@
-import { createApp } from '../server/src/app';
-import { loadConfig } from '../server/src/config';
+import { createApp } from '../server/src/app.js';
+import { loadConfig } from '../server/src/config.js';
 
 /**
  * Vercel serverless entry point. The same Express app runs locally via
