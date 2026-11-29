@@ -9,6 +9,22 @@ describe('environment validation', () => {
     expect(allowedOrigins(config)).toEqual(['http://localhost:5173', 'https://app.example']);
   });
 
+  it('allows Vercel deployment origins automatically', () => {
+    const config = loadConfig({
+      NODE_ENV: 'production',
+      RATE_LIMIT_ENABLED: 'true',
+      VERCEL_PROJECT_PRODUCTION_URL: 'airwise-ai-five.vercel.app',
+      VERCEL_BRANCH_URL: 'airwise-ai-five-git-main-abbujani1.vercel.app',
+      VERCEL_URL: 'airwise-ai-five-abc123.vercel.app',
+    });
+    expect(allowedOrigins(config)).toEqual([
+      'http://localhost:5173',
+      'https://airwise-ai-five.vercel.app',
+      'https://airwise-ai-five-git-main-abbujani1.vercel.app',
+      'https://airwise-ai-five-abc123.vercel.app',
+    ]);
+  });
+
   it('rejects invalid ports', () => {
     expect(() => loadConfig({ PORT: '99999' })).toThrow(/Invalid environment configuration/);
   });

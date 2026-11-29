@@ -1,11 +1,15 @@
 import { z } from 'zod';
 
 const booleanish = z.enum(['true', 'false']).optional().transform((value) => value === 'true');
+const host = z.string().trim().min(1).max(253).optional();
 
 const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   ALLOWED_ORIGINS: z.string().default('http://localhost:5173'),
+  VERCEL_URL: host,
+  VERCEL_BRANCH_URL: host,
+  VERCEL_PROJECT_PRODUCTION_URL: host,
   GEMINI_API_KEY: z.string().trim().max(200).default(''),
   GEMINI_MODEL: z.string().trim().min(1).max(80).default('gemini-3.5-flash-lite'),
   AIR_QUALITY_API_BASE: z.string().url().default('https://air-quality-api.open-meteo.com'),
@@ -36,7 +40,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 }
 
 export function allowedOrigins(config: AppConfig): string[] {
-  return config.ALLOWED_ORIGINS.split(',')
+  const configured = config.ALLOWED_ORIGINS.split(',')
     .map((origin) => origin.trim().replace(/\/$/, ''))
     .filter(Boolean);
+  const vercelOrigins = [
+    config.VERCEL_PROJECT_PRODUCTION_URL,
+    config.VERCEL_BRANCH_URL,
+    config.VERCEL_URL,
+  ]
+    .map((value) => (value ? `https://${value.replace(/\/$/, '')}` : ''))
+    .filter(Boolean);
+  return [...new Set([...configured, ...vercelOrigins])];
 }
