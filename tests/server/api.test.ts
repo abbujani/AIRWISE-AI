@@ -72,6 +72,15 @@ describe('API endpoints', () => {
     expect(badQuery.status).toBe(400);
   });
 
+  it('reports malformed JSON as a client error', async () => {
+    const response = await request(appWith())
+      .post('/api/assistant')
+      .set('Content-Type', 'application/json')
+      .send('{"context":');
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe('Invalid request');
+  });
+
   it('geocodes city searches', async () => {
     const response = await request(appWith()).get('/api/places?q=del');
     expect(response.status).toBe(200);

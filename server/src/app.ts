@@ -42,12 +42,15 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     });
     return;
   }
-  const status = typeof error === 'object' && error !== null && 'status' in error && error.status === 413 ? 413 : 500;
+  const errorStatus = typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
+  const status = typeof errorStatus === 'number' && errorStatus >= 400 && errorStatus < 500 ? errorStatus : 500;
   if (status === 500) {
     const message = error instanceof Error ? error.message.slice(0, 160) : 'unknown';
     console.error(`[airwise-api] request failed: ${message}`);
   }
-  res.status(status).json({ error: status === 413 ? 'Payload too large' : 'Request could not be completed' });
+  const message =
+    status === 400 ? 'Invalid request' : status === 413 ? 'Payload too large' : status === 429 ? 'Too many requests' : 'Request could not be completed';
+  res.status(status).json({ error: message });
 };
 
 export function createApp(config: AppConfig, deps: AppDependencies = {}) {
