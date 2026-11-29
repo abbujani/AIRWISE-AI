@@ -70,17 +70,25 @@ export function LoadingState({ label = 'Loading air-quality data…' }: { label?
   );
 }
 
-export function ErrorPanel({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function ErrorPanel({
+  message,
+  onRetry,
+  title = 'Live data is unavailable',
+  detail = 'No sample readings are substituted. Retry or choose another city.',
+}: {
+  message: string;
+  onRetry?: () => void;
+  title?: string;
+  detail?: string;
+}) {
   return (
     <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-700/60 dark:bg-amber-500/10 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
         <div>
-          <p className="font-semibold text-amber-950 dark:text-amber-100">Live data is unavailable</p>
+          <p className="font-semibold text-amber-950 dark:text-amber-100">{title}</p>
           <p className="mt-1 text-sm text-amber-900/80 dark:text-amber-200/80">{message}</p>
-          <p className="mt-1 text-xs text-amber-900/60 dark:text-amber-200/60">
-            No sample readings are substituted. Retry or choose another city.
-          </p>
+          <p className="mt-1 text-xs text-amber-900/60 dark:text-amber-200/60">{detail}</p>
         </div>
       </div>
       {onRetry ? (

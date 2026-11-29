@@ -22,8 +22,8 @@ export const DEFAULT_LOCATION: LocationInfo = {
   longitude: 77.209,
 };
 
-// Stable initial values keep reset callbacks (and the memoised context value)
-// from changing on every render.
+// Stable initial values keep reset callbacks and memoised context values from
+// changing on every render.
 const INITIAL_PROFILE = defaultProfile();
 const INITIAL_THEME: 'light' | 'dark' =
   typeof window !== 'undefined' &&
@@ -32,35 +32,51 @@ const INITIAL_THEME: 'light' | 'dark' =
     ? 'dark'
     : 'light';
 
-interface AppState {
+interface ProfileState {
+  profile: FamilyProfile;
+  updateProfile: (profile: FamilyProfile) => void;
+  resetProfile: () => void;
+}
+
+interface AirQualityState {
   location: LocationInfo;
   data: AirQualityData | null;
   loading: boolean;
   refreshing: boolean;
   error: string | null;
-  profile: FamilyProfile;
   theme: 'light' | 'dark';
   load: (refresh?: boolean) => Promise<void>;
   selectLocation: (city: CityResult | LocationInfo) => void;
-  updateProfile: (profile: FamilyProfile) => void;
-  resetProfile: () => void;
   toggleTheme: () => void;
 }
 
-const AppContext = createContext<AppState | null>(null);
+const ProfileContext = createContext<ProfileState | null>(null);
+const AirQualityContext = createContext<AirQualityState | null>(null);
 
 function messageFrom(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return 'Unable to load air-quality data right now.';
 }
 
-export function AppProvider({ children }: { children: ReactNode }) {
+/**
+ * Profile state is isolated from readings so a preference keystroke only
+ * re-renders the screens that actually use the profile.
+ */
+export function ProfileProvider({ children }: { children: ReactNode }) {
+  const [profile, setProfile, resetProfile] = useLocalStorage<FamilyProfile>('airwise.profile', INITIAL_PROFILE);
+  const value = useMemo<ProfileState>(
+    () => ({ profile, updateProfile: setProfile, resetProfile }),
+    [profile, resetProfile, setProfile],
+  );
+  return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
+}
+
+export function AirQualityProvider({ children }: { children: ReactNode }) {
   const [location, setLocation] = useState<LocationInfo>(DEFAULT_LOCATION);
   const [data, setData] = useState<AirQualityData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [profile, setProfile, resetProfile] = useLocalStorage<FamilyProfile>('airwise.profile', INITIAL_PROFILE);
   const [theme, setTheme] = useLocalStorage<'light' | 'dark'>('airwise.theme', INITIAL_THEME);
   const requestId = useRef(0);
 
@@ -111,6 +127,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       name: city.name,
       region: 'region' in city ? city.region : undefined,
       country: 'country' in city ? city.country : undefined,
+      timezone: 'timezone' in city ? city.timezone : undefined,
       latitude: city.latitude,
       longitude: city.longitude,
     });
@@ -118,29 +135,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const toggleTheme = useCallback(() => setTheme((current) => (current === 'dark' ? 'light' : 'dark')), [setTheme]);
 
-  const value = useMemo<AppState>(
+  const value = useMemo<AirQualityState>(
     () => ({
       location,
       data,
       loading,
       refreshing,
       error,
-      profile,
       theme,
       load,
       selectLocation,
-      updateProfile: setProfile,
-      resetProfile,
       toggleTheme,
     }),
-    [location, data, loading, refreshing, error, profile, theme, load, selectLocation, setProfile, resetProfile, toggleTheme],
+    [location, data, loading, refreshing, error, theme, load, selectLocation, toggleTheme],
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return <AirQualityContext.Provider value={value}>{children}</AirQualityContext.Provider>;
 }
 
-export function useApp(): AppState {
-  const context = useContext(AppContext);
-  if (!context) throw new Error('useApp must be used inside AppProvider');
+export function AppProvider({ children }: { children: ReactNode }) {
+  return (
+    <ProfileProvider>
+      <AirQualityProvider>{children}</AirQualityProvider>
+    </ProfileProvider>
+  );
+}
+
+export function useProfile(): ProfileState {
+  const context = useContext(ProfileContext);
+  if (!context) throw new Error('useProfile must be used inside AppProvider');
+  return context;
+}
+
+export function useAirQuality(): AirQualityState {
+  const context = useContext(AirQualityContext);
+  if (!context) throw new Error('useAirQuality must be used inside AppProvider');
   return context;
 }

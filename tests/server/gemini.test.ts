@@ -31,6 +31,48 @@ describe('Gemini service', () => {
     expect(JSON.stringify(init.body)).not.toContain('test-secret');
   });
 
+  it('uses a Gemini 3 compatible generation config', async () => {
+    const mock = vi.fn().mockResolvedValue(geminiResponse(structured));
+    const service = createGeminiService({
+      apiKey: 'test-secret',
+      model: 'gemini-3.5-flash-lite',
+      timeoutMs: 5000,
+      fetchImpl: mock as unknown as typeof fetch,
+    });
+    await service.advise(assistantContext);
+    const init = mock.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string) as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(body.generationConfig).toMatchObject({
+      responseMimeType: 'application/json',
+      thinkingConfig: { thinkingLevel: 'minimal' },
+    });
+    expect(body.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(2048);
+    expect(body.generationConfig).not.toHaveProperty('temperature');
+  });
+
+  it('keeps a valid generation config for a custom non-Gemini-3 model', async () => {
+    const mock = vi.fn().mockResolvedValue(geminiResponse(structured));
+    const service = createGeminiService({
+      apiKey: 'test-secret',
+      model: 'gemini-2.5-flash',
+      timeoutMs: 5000,
+      fetchImpl: mock as unknown as typeof fetch,
+    });
+    await service.advise(assistantContext);
+    const init = mock.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string) as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(body.generationConfig).toMatchObject({
+      responseMimeType: 'application/json',
+      temperature: 0.35,
+    });
+    expect(body.generationConfig).not.toHaveProperty('thinkingConfig');
+    expect(body.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(2048);
+  });
+
   it('falls back safely when the provider returns invalid JSON', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(geminiResponse('not json')) as unknown as typeof fetch;
     const service = createGeminiService({ apiKey: 'test-secret', model: 'gemini-3.5-flash-lite', timeoutMs: 5000, fetchImpl });

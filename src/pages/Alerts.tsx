@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { BellRing, CheckCircle2, CircleAlert, Info, RefreshCw, TriangleAlert } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality, useProfile } from '../context/AppContext';
 import { Card, Chip, EmptyState, ErrorPanel, LoadingState, PageHeader, Toggle } from '../components/ui';
 import { buildAlerts } from '../../shared/planning';
 import { formatTimestamp } from '../../shared/aqi';
@@ -13,7 +13,8 @@ const SEVERITY = {
 } as const;
 
 export function Alerts() {
-  const { data, loading, refreshing, error, load, profile, updateProfile, location } = useApp();
+  const { data, loading, refreshing, error, load, location } = useAirQuality();
+  const { profile, updateProfile } = useProfile();
 
   const alerts = useMemo(() => (data ? buildAlerts(data, profile.alerts) : []), [data, profile.alerts]);
   const setPreference = <K extends keyof AlertPreferences>(key: K, value: AlertPreferences[K]) =>

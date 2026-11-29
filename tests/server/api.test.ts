@@ -1,10 +1,11 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../server/src/app.js';
 import { loadConfig } from '../../server/src/config.js';
 import { createOpenMeteoClient } from '../../server/src/services/openMeteo.js';
 import type { OpenMeteoClient } from '../../server/src/services/openMeteo.js';
 import type { ReverseGeocodeClient } from '../../server/src/services/reverseGeocode.js';
+import { findBestWindow } from '../../shared/planning.js';
 import { assistantContext, profile, sampleAirQuality } from '../fixtures';
 
 const config = loadConfig({
@@ -183,10 +184,39 @@ describe('API endpoints', () => {
     expect(response.body.error).toBe('Request could not be completed');
   });
 
+  it('logs internal failures without copying request text into server logs', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const brokenClient = createOpenMeteoClient({
+      airBase: 'https://air.example',
+      geoBase: 'https://geo.example',
+      timeoutMs: 1000,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ results: 'not-an-array' }), { status: 200 })) as unknown as typeof fetch,
+    });
+    const response = await request(createApp(config, { airClient: brokenClient }))
+      .get('/api/places?q=secret-query-value');
+    expect(response.status).toBe(500);
+    const logged = log.mock.calls.flat().join(' ');
+    expect(logged).toContain('/api/places');
+    expect(logged).not.toContain('secret-query-value');
+  });
+
   it('serves deterministic guidance through the documented fallback endpoint', async () => {
     const response = await request(appWith()).post('/api/guidance').send({ context: assistantContext });
     expect(response.status).toBe(200);
     expect(response.body.fallback).toBe(true);
+  });
+
+  it('threads the injected server clock through plan and deterministic guidance routes', async () => {
+    const now = new Date('2026-11-28T00:00:00.000Z');
+    const app = createApp(config, { airClient: fakeAir, now: () => now });
+    const plan = await request(app).post('/api/plan').send({ data: sampleAirQuality, profile });
+    expect(plan.body.generatedAt).toBe(now.toISOString());
+    const guidance = await request(app).post('/api/guidance').send({ context: assistantContext });
+    expect(guidance.body.fallback).toBe(true);
+    expect(guidance.body.bestWindow).toBe(
+      findBestWindow(assistantContext.hourly, assistantContext.profile, now).label,
+    );
   });
 
   it('applies the assistant rate limit when enabled', async () => {
@@ -196,12 +226,13 @@ describe('API endpoints', () => {
       GEMINI_API_KEY: '',
     });
     const app = createApp(limitedConfig, { airClient: fakeAir });
-    let lastStatus = 200;
+    const statuses: number[] = [];
     for (let index = 0; index < 21; index += 1) {
       const response = await request(app).post('/api/assistant').send({ context: assistantContext });
-      lastStatus = response.status;
+      statuses.push(response.status);
     }
-    expect(lastStatus).toBe(429);
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(200));
+    expect(statuses[20]).toBe(429);
   });
 
   it('uses the real Open-Meteo request builder for geocoding base URLs', () => {

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, CalendarDays, CircleHelp, Clock3, RefreshCw, TrendingUp } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality, useProfile } from '../context/AppContext';
 import { AqiOverview, PollutantGrid } from '../components/AqiOverview';
 import { DailyTrend, HourlyTrend } from '../components/charts';
 import { Card, ErrorPanel, LoadingState, PageHeader } from '../components/ui';
@@ -9,7 +9,8 @@ import { findBestWindow } from '../../shared/planning';
 import { AQI_BANDS, formatHour } from '../../shared/aqi';
 
 export function Dashboard() {
-  const { data, loading, refreshing, error, load, profile, location } = useApp();
+  const { data, loading, refreshing, error, load, location } = useAirQuality();
+  const { profile } = useProfile();
   const bestWindow = useMemo(() => (data ? findBestWindow(data.hourly, profile) : null), [data, profile]);
 
   return (

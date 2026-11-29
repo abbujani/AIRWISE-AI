@@ -1,14 +1,25 @@
-# AirWise AI — Code Quality Audit (Attempt 2)
+# AirWise AI — Code Quality Audit and Final Improvement Cycle
+
+This file preserves the historical Attempt 2 audit record and adds the final low-risk hardening cycle performed after commit `5a235e0`. The current final-cycle changes are uncommitted; no push, deployment or submission was performed in this cycle.
+
+## Final cycle at a glance
+
+- The remaining Code Quality 88 was structural, not a missing feature: an oversized location-search component, one monolithic context, unchecked DOM-string casts, successful API payloads cast without runtime validation, duplicated server context defaults, impure clock use, and Gemini settings written for the default model only.
+- The final cycle split `AppContext` into profile/air-quality providers with narrow hooks, extracted `useLocationSearch` and `profileOptions`, added shared Zod response contracts, injected clocks through planning/Gemini/routes, normalized assistant context server-side, sanitized server logging, separated compact budget labels from full select labels, and made Gemini generation config model-aware.
+- Strict Zod response schemas intentionally drop undeclared fields. Future server response fields must be added explicitly to `shared/apiSchemas.ts`; this is a deliberate contract, not an accidental narrowing.
+- Verification results, dependency status and deployment readiness are recorded in `docs/FINAL_ENGINEERING_REPORT.md`. No new evaluation score is claimed here.
+
+## Historical Attempt 2 baseline
 
 Baseline: commit `5612a95`, clean working tree, deployed production `airwise-o9bdvq95e`.
 
-This document consolidates three read-only audit passes completed before the current refactor:
+This section consolidates three read-only audit passes completed before that refactor:
 
 1. Direct repository/source audit that produced the initial prioritised report.
 2. Deep server + shared-domain audit (routes, validation, services, cache, prompt, domain helpers).
-3. Deep client + tests + accessibility + README audit (all 11 test files / 47 cases, every page/component touched by the challenge flows, docs and CI).
+3. Deep client + tests + accessibility + README audit (11 test files / 47 cases at that baseline, every page/component touched by the challenge flows, docs and CI).
 
-The first report was written **before any Attempt 2 code change**. This final version keeps the same prioritised findings and records how each was handled in the working tree. No deployment, commit or push was performed as part of Attempt 2.
+The first report was written **before any Attempt 2 code change**. The later verified push was commit `5a235e0`; the final-cycle work described above is separate and remains in the working tree.
 
 ## Baseline verification already observed
 
@@ -54,7 +65,7 @@ Status legend: **Fixed** = changed in the working tree and covered by verificati
 | # | Finding | Evidence (baseline) | Risk | Disposition |
 |---|---------|---------------------|------|-------------|
 | 13 | Assistant history dropped every user turn because it filtered on `Boolean(message.advice)`. | `src/pages/Assistant.tsx:24-33` | Gemini lost conversational context; deterministic fallback saw partial history | **Fixed:** history now sends all recent `{role, text}` turns; ID generation made stable. |
-| 14 | Client API cast successful payloads to `T` without narrowing; timeout handling checked only one `DOMException` name. | `src/lib/api.ts:19-42` | Malformed shapes reach UI; inconsistent timeout message | **Fixed:** `unknown` parse, explicit `ErrorEnvelope` narrowing, `ApiError` with status/details, both `TimeoutError`/`AbortError`, non-JSON safe fallback. |
+| 14 | Client API cast successful payloads to `T` without narrowing; timeout handling checked only one `DOMException` name. | `src/lib/api.ts` (pre-fix) | Malformed shapes reach UI; inconsistent timeout message | **Fixed:** `unknown` parse, explicit `ErrorEnvelope` narrowing, `ApiError` with status/details, both `TimeoutError`/`AbortError`, non-JSON safe fallback. Final cycle replaced the remaining `as T` return with shared Zod response contracts and direct client tests. |
 | 15 | Context value changed identity on every render because `defaultProfile()`, theme detection, `toggleTheme` and callbacks were recreated. | `src/context/AppContext.tsx` | Avoidable re-renders across all pages | **Fixed:** stable module-level initial profile/theme and `useCallback` toggle removed from memo dependencies. |
 | 16 | AQI bands duplicated in `AqiOverview`, `Dashboard` and `About`; assistant showed `0 AQI` when `aqi` was `null`. | `src/components/AqiOverview.tsx:6-11`, `src/pages/Dashboard.tsx`, `src/pages/About.tsx:7-14`, `src/pages/Assistant.tsx` | Band drift and fabricated zero | **Fixed:** single `AQI_BANDS` export from `shared/aqi.ts`; all three consumers reuse it; Assistant says `AQI unavailable`. |
 | 17 | Dashboard derived `findBestWindow` twice per render. | `src/pages/Dashboard.tsx:56`, `:96` | Redundant computation | **Fixed:** one `useMemo`, null-safe fallback label. |
@@ -64,7 +75,7 @@ Status legend: **Fixed** = changed in the working tree and covered by verificati
 | 21 | Mobile nav shortened accessible names to “AI”/“Daily”; mobile menu referenced a node that was unmounted when closed, had no Escape/focus restore; skip-link target was not focusable. | `src/components/Layout.tsx:90`, `:119-130`, `:133`, `:149` | WCAG 2.4.3, 2.4.4, 4.1.2 | **Fixed:** full `aria-label` on mobile links, `tabIndex={-1}` on `main`, always-mounted `hidden` menu, first-link focus on open, Escape close and focus restore to the toggle. Navigation test added. |
 | 22 | `aria-label` was applied to a `<p>` (prohibited for the paragraph role); AQI range and pollutant units were tooltip/visual-only; conversation `aria-live` wrapped all messages. | `src/components/AqiOverview.tsx:29`, `:33-36`, `:102-105`; `src/pages/Assistant.tsx:137`, `:184` | Inconsistent AT output, possible full re-announcements | **Fixed:** sr-only AQI value, range text and pollutant units; assistant uses one dedicated status live region. |
 | 23 | Reduced motion was CSS-only; Framer Motion animations on Landing ignored it. | `src/index.css:93-100`; `src/pages/Landing.tsx:48`, `:73` | Inconsistent user preference handling | **Fixed:** app wrapped in `<MotionConfig reducedMotion="user">`. |
-| 24 | Select-option lists and cast-on-change handlers repeated across Planner/Profile/Indoor; Insights had its own raw refresh button and error text. | `src/pages/Planner.tsx:102-127`, `src/pages/Profile.tsx:151-184`, `src/pages/Indoor.tsx:138-148`, `src/pages/Insights.tsx` | Copy/paste drift, inconsistent busy/error states | **Partially fixed:** Insights now uses shared `ErrorPanel`, `RefreshCw` spinner and disabled busy state. Generic `SelectField` extraction was deferred to avoid churn in stable form code. |
+| 24 | Select-option lists and cast-on-change handlers repeated across Planner/Profile/Indoor; Insights had its own raw refresh button and error text. | `src/pages/Planner.tsx`, `src/pages/Profile.tsx`, `src/pages/Indoor.tsx`, `src/pages/Insights.tsx` (pre-fix) | Copy/paste drift, inconsistent busy/error states | **Fixed:** shared `ErrorPanel`, `RefreshCw` spinner and disabled busy state in Insights; final cycle centralized validated select options in `src/lib/profileOptions.ts` and migrated Profile/Planner/Indoor to `readOption()`. A generic `SelectField` component was still deferred to avoid churn in stable form markup. |
 | 25 | Alert defaults, AQI thresholds and hardcoded PM2.5/spike values were documented as “all configurable”; README also overstated typecheck scope, Gemini input minimality and test breadth. | `README.md:43`, `:57`, `:136`, `:140`, `:143-152`; `shared/planning.ts:101`, `:352`, `:370` | Documentation inaccuracy | **Fixed:** About uses `AQI_BANDS`; README now states the real Gemini inputs, configurable-vs-fixed thresholds, typecheck/build scope, stale-cache semantics, `test:watch`, CI/audit status and an accessibility statement. |
 | 26 | Test gaps/critical weak assertions: fixed fixture timestamps exercised only fallback paths; no typed Assistant submission/clear/no-data tests; no Profile whitespace/12-member/Enter/reset/persistence tests; planner preference test did not assert plan output; domain boundaries omitted 100/101 and 200/201; `/api/guidance`, CORS/cache/stale, chart/no-data and keyboard search states untested. | `tests/fixtures.ts:27`, `:41-42`; `tests/client/Assistant.test.tsx:68-73`; `tests/client/Profile.test.tsx:9-48`; `tests/client/Pages.test.tsx:32-42`; `tests/client/domain.test.ts:14`; `tests/server/api.test.ts:56`, `:142-159` | False confidence in claimed behaviours | **Fixed for the high-value paths:** server config/CORS/cache/stale/provider-drift/guidance, pure daily summaries, prompt delimiting, observation selection, domain boundaries, typed assistant history, unavailable AQI, profile validation/persistence, planner output, location errors/keyboard and mobile-menu focus. Helmet/413, chart empty states and exhaustive fixture-clock tests remain debt; no coverage percentage claimed. |
 
@@ -86,8 +97,8 @@ Status legend: **Fixed** = changed in the working tree and covered by verificati
 - No architecture rewrite, router/state/dependency replacement or new runtime dependency.
 - No coverage dependency or percentage claim without an explicit target.
 - No superficial feature additions; all nine challenge pages remain functionally intact.
-- No change to Gemini model, cache keys, rate-limit thresholds, security posture, semantic version or deployment config.
-- No commit, push, deploy or hackathon submission without explicit approval.
+- Attempt 2 did not change the Gemini model, cache keys, rate-limit thresholds, security posture, semantic version or deployment config. The final cycle changed the Gemini request shape for model compatibility and the AQI cache key only to prevent location-label collisions; thresholds and deployment config are unchanged.
+- No commit, push, deploy or hackathon submission in the final cycle without explicit approval.
 
 ## Verification gate
 

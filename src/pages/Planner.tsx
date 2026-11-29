@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, Bike, Bus, CalendarDays, Car, Footprints, House, RefreshCw, Route, Sunrise } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality, useProfile } from '../context/AppContext';
 import { Card, ErrorPanel, LoadingState, PageHeader } from '../components/ui';
 import { buildDailyPlan, findBestWindow } from '../../shared/planning';
 import { formatTimestamp } from '../../shared/aqi';
 import type { FamilyProfile, PlannerBlock } from '../../shared/types';
+import { ACTIVITY_TIME_OPTIONS, COMMUTE_OPTIONS, OUTDOOR_TIME_OPTIONS, readOption } from '../lib/profileOptions';
 
 const MODE_ICONS = {
   outdoor: Sunrise,
@@ -20,7 +21,8 @@ function BlockIcon({ block }: { block: PlannerBlock }) {
 }
 
 export function Planner() {
-  const { data, loading, refreshing, error, load, profile, updateProfile, location } = useApp();
+  const { data, loading, refreshing, error, load, location } = useAirQuality();
+  const { profile, updateProfile } = useProfile();
 
   const plan = useMemo(() => (data ? buildDailyPlan(data, profile) : null), [data, profile]);
   const bestWindow = useMemo(() => (data ? findBestWindow(data.hourly, profile) : null), [data, profile]);
@@ -101,28 +103,35 @@ export function Planner() {
               <div className="mt-4 space-y-4">
                 <div>
                   <label htmlFor="activity-time" className="label">Preferred activity time</label>
-                  <select id="activity-time" className="input mt-1.5" value={profile.activityTime} onChange={(event) => setField('activityTime', event.target.value as FamilyProfile['activityTime'])}>
-                    <option value="morning">Morning</option>
-                    <option value="afternoon">Afternoon</option>
-                    <option value="evening">Evening</option>
-                    <option value="flexible">Flexible</option>
+                  <select id="activity-time" className="input mt-1.5" value={profile.activityTime} onChange={(event) => {
+                    const value = readOption(event.target.value, ACTIVITY_TIME_OPTIONS);
+                    if (value) setField('activityTime', value);
+                  }}>
+                    {ACTIVITY_TIME_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label htmlFor="commute-method" className="label">Typical commute</label>
-                  <select id="commute-method" className="input mt-1.5" value={profile.preferredCommute} onChange={(event) => setField('preferredCommute', event.target.value as FamilyProfile['preferredCommute'])}>
-                    <option value="walk">Walking</option>
-                    <option value="transit">Public transport</option>
-                    <option value="cycle">Cycling</option>
-                    <option value="car">Car</option>
+                  <select id="commute-method" className="input mt-1.5" value={profile.preferredCommute} onChange={(event) => {
+                    const value = readOption(event.target.value, COMMUTE_OPTIONS);
+                    if (value) setField('preferredCommute', value);
+                  }}>
+                    {COMMUTE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label htmlFor="outdoor-time" className="label">Usual outdoor time</label>
-                  <select id="outdoor-time" className="input mt-1.5" value={profile.outdoorTime} onChange={(event) => setField('outdoorTime', event.target.value as FamilyProfile['outdoorTime'])}>
-                    <option value="short">Short trips</option>
-                    <option value="medium">A moderate amount</option>
-                    <option value="long">Long sessions</option>
+                  <select id="outdoor-time" className="input mt-1.5" value={profile.outdoorTime} onChange={(event) => {
+                    const value = readOption(event.target.value, OUTDOOR_TIME_OPTIONS);
+                    if (value) setField('outdoorTime', value);
+                  }}>
+                    {OUTDOOR_TIME_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>

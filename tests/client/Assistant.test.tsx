@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 import { AppProvider } from '../../src/context/AppContext';
-import { Assistant } from '../../src/pages/Assistant';
-import { sampleAirQuality } from '../fixtures';
+import { Assistant, buildContext } from '../../src/pages/Assistant';
+import { assistantContext, sampleAirQuality } from '../fixtures';
 
 function renderPage() {
   return render(
@@ -61,7 +61,7 @@ describe('AI assistant page', () => {
     renderPage();
     const question = await screen.findByRole('button', { name: /indoor air quality/i });
     await user.click(question);
-    expect(await screen.findByText(/Rule-based/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Rule-based$/i)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Showing deterministic guidance/i)).toBeInTheDocument());
   });
 
@@ -100,6 +100,7 @@ describe('AI assistant page', () => {
         bullets: [],
         bestWindow: 'unavailable',
         confidence: 'low',
+        dataUsed: ['US AQI 168'],
         fallback: false,
       }),
     );
@@ -117,6 +118,7 @@ describe('AI assistant page', () => {
               bullets: [],
               bestWindow: '08:00–10:00',
               confidence: 'medium',
+              dataUsed: ['US AQI 168'],
               fallback: false,
             }),
       ),
@@ -165,6 +167,7 @@ describe('AI assistant page', () => {
                 bullets: [],
                 bestWindow: 'unavailable',
                 confidence: 'low',
+                dataUsed: ['US AQI unavailable'],
                 fallback: true,
               }),
         ),
@@ -177,5 +180,30 @@ describe('AI assistant page', () => {
     await user.click(screen.getByRole('button', { name: /clear chat/i }));
     expect(screen.getByText(/Start with a question/i)).toBeInTheDocument();
     expect(screen.queryByText(/Check a fresh local reading first/i)).not.toBeInTheDocument();
+  });
+
+  it('builds a bounded assistant context from a single injected clock', () => {
+    const now = new Date('2026-11-30T09:00:00.000Z');
+    const history = Array.from({ length: 8 }, (_, index) => ({
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      text: `turn ${index}`,
+    }));
+    const built = buildContext(
+      'Should we walk?',
+      {
+        location: assistantContext.location,
+        aqi: assistantContext.aqi,
+        category: assistantContext.category,
+        pollutants: assistantContext.pollutants,
+        hourly: assistantContext.hourly,
+        profile: assistantContext.profile,
+      },
+      history,
+      now,
+    );
+    expect(built.question).toBe('Should we walk?');
+    expect(built.localTime).toBe(now.toLocaleString());
+    expect(built.history).toHaveLength(6);
+    expect(built.history.at(-1)?.text).toBe('turn 7');
   });
 });

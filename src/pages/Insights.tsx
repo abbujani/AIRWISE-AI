@@ -1,29 +1,35 @@
 import { useMemo } from 'react';
 import { Activity, ArrowDownRight, ArrowUpRight, ChartNoAxesColumnIncreasing, Eye, Gauge, Info, RefreshCw, UserX } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality, useProfile } from '../context/AppContext';
 import { Card, EmptyState, ErrorPanel, LoadingState, PageHeader } from '../components/ui';
 import { DailyTrend, HourlyTrend } from '../components/charts';
 import { formatDay, formatHour, roundValue } from '../../shared/aqi';
 import { findBestWindow } from '../../shared/planning';
+import type { DaySummary, HourSample } from '../../shared/types';
 
 export function Insights() {
-  const { data, loading, refreshing, error, profile, location, load } = useApp();
+  const { data, loading, refreshing, error, location, load } = useAirQuality();
+  const { profile } = useProfile();
 
   const observations = useMemo(() => {
     if (!data) return [];
-    const rows = data.hourly.filter((hour) => hour.aqi !== null);
+    const rows = data.hourly.filter(
+      (hour): hour is HourSample & { aqi: number } => hour.aqi !== null,
+    );
     if (!rows.length) return [];
-    const sorted = [...rows].sort((a, b) => (a.aqi ?? 0) - (b.aqi ?? 0));
+    const sorted = [...rows].sort((a, b) => a.aqi - b.aqi);
     const min = sorted[0];
     const max = sorted[sorted.length - 1];
-    const days = [...data.daily].sort((a, b) => (b.meanAqi ?? 0) - (a.meanAqi ?? 0));
+    const days = data.daily
+      .filter((day): day is DaySummary & { meanAqi: number } => day.meanAqi !== null)
+      .sort((a, b) => b.meanAqi - a.meanAqi);
     const worst = days[0];
     const best = days[days.length - 1];
     const result: Array<{ title: string; detail: string; icon: typeof Activity }> = [];
     if (min && max) {
       result.push({
         title: 'Cleanest and busiest hours',
-        detail: `In the available forecast, the lowest index is around ${formatHour(min.time)} (AQI ${Math.round(min.aqi ?? 0)}) and the highest around ${formatHour(max.time)} (AQI ${Math.round(max.aqi ?? 0)}).`,
+        detail: `In the available forecast, the lowest index is around ${formatHour(min.time)} (AQI ${Math.round(min.aqi)}) and the highest around ${formatHour(max.time)} (AQI ${Math.round(max.aqi)}).`,
         icon: Activity,
       });
     }
@@ -31,7 +37,7 @@ export function Insights() {
       result.push({
         title: 'Day-to-day change',
         detail: `${formatDay(worst.date)} has the highest mean index (${roundValue(worst.meanAqi, 0)}), while ${formatDay(best.date)} is lower (${roundValue(best.meanAqi, 0)}).`,
-        icon: worst.meanAqi !== null && best.meanAqi !== null && worst.meanAqi > best.meanAqi ? ArrowUpRight : ArrowDownRight,
+        icon: worst.meanAqi > best.meanAqi ? ArrowUpRight : ArrowDownRight,
       });
     }
     const window = findBestWindow(data.hourly, profile);

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { BookOpen, Database, ExternalLink, FileText, GitBranch, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality } from '../context/AppContext';
 import { Card, PageHeader } from '../components/ui';
 import { AQI_BANDS, formatTimestamp } from '../../shared/aqi';
 import type { AqiLevel } from '../../shared/types';
@@ -15,7 +15,7 @@ const BAND_NOTES: Record<Exclude<AqiLevel, 'unknown'>, string> = {
 };
 
 export function About() {
-  const { data, location } = useApp();
+  const { data, location } = useAirQuality();
   return (
     <div>
       <PageHeader

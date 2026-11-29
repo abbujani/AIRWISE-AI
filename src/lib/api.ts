@@ -1,24 +1,22 @@
-import type {
-  AirQualityData,
-  AssistantContext,
-  AssistantAdvice,
-  CityResult,
-  DailyPlan,
-  FamilyProfile,
-} from '../../shared/types';
+import type { z } from 'zod';
+import {
+  airQualitySchema,
+  assistantAdviceSchema,
+  cityResultSchema,
+  dailyPlanSchema,
+  healthSchema,
+  placesSchema,
+} from '../../shared/apiSchemas';
+import type { AirQualityData, AssistantContext, FamilyProfile } from '../../shared/types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api';
+const REQUEST_TIMEOUT_MS = 20_000;
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly details?: Array<{ field: string; message: string }>) {
     super(message);
     this.name = 'ApiError';
   }
-}
-
-interface ErrorEnvelope {
-  error?: unknown;
-  details?: unknown;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -28,24 +26,32 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function readError(payload: unknown, status: number): ApiError {
-  const envelope = asRecord(payload) as ErrorEnvelope | null;
+  const envelope = asRecord(payload);
   const message = typeof envelope?.error === 'string' && envelope.error ? envelope.error : `Request failed (${status})`;
   const details = Array.isArray(envelope?.details)
     ? envelope.details.filter(
         (item): item is { field: string; message: string } =>
-          typeof item === 'object' && item !== null && 'field' in item && 'message' in item,
+          typeof item === 'object' &&
+          item !== null &&
+          'field' in item &&
+          typeof item.field === 'string' &&
+          'message' in item &&
+          typeof item.message === 'string',
       )
     : undefined;
   return new ApiError(message, status, details);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   let response: Response;
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
-      signal: AbortSignal.timeout(20_000),
+      headers,
+      signal: init?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
     if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
@@ -65,17 +71,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) throw readError(payload, response.status);
-  return payload as T;
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) {
+    throw new ApiError('The server returned unexpected data. Please retry.', response.status);
+  }
+  return parsed.data;
 }
 
 export const api = {
-  health: () => request<{ status: string; aiConfigured: boolean; airProvider: string }>('/health'),
+  health: () => request('/health', healthSchema),
   places: (query: string) =>
-    request<{ results?: unknown }>(`/places?q=${encodeURIComponent(query)}`).then((data) =>
-      Array.isArray(data.results) ? (data.results as CityResult[]) : [],
-    ),
+    request(`/places?q=${encodeURIComponent(query)}`, placesSchema).then((data) => data.results),
   reverseGeocode: (latitude: number, longitude: number) =>
-    request<CityResult>(`/reverse-geocode?lat=${latitude}&lon=${longitude}`),
+    request(`/reverse-geocode?lat=${latitude}&lon=${longitude}`, cityResultSchema),
   airQuality: (params: { lat: number; lon: number; name: string; region?: string; country?: string }, refresh = false) => {
     const search = new URLSearchParams({
       lat: String(params.lat),
@@ -85,10 +93,10 @@ export const api = {
       ...(params.country ? { country: params.country } : {}),
       ...(refresh ? { refresh: 'true' } : {}),
     });
-    return request<AirQualityData>(`/aqi?${search.toString()}`);
+    return request(`/aqi?${search.toString()}`, airQualitySchema);
   },
   assistant: (context: AssistantContext) =>
-    request<AssistantAdvice>('/assistant', { method: 'POST', body: JSON.stringify({ context }) }),
+    request('/assistant', assistantAdviceSchema, { method: 'POST', body: JSON.stringify({ context }) }),
   plan: (data: AirQualityData, profile: FamilyProfile) =>
-    request<DailyPlan>('/plan', { method: 'POST', body: JSON.stringify({ data, profile }) }),
+    request('/plan', dailyPlanSchema, { method: 'POST', body: JSON.stringify({ data, profile }) }),
 };

@@ -429,8 +429,12 @@ export function buildAlerts(data: AirQualityData, prefs: AlertPreferences, now =
   return alerts;
 }
 
-/** Deterministic guidance used when the Gemini service is unavailable. */
-export function deterministicAdvice(context: AssistantContext): AssistantAdvice {
+/**
+ * Deterministic guidance used when the Gemini service is unavailable.
+ * `now` is injectable so the selected forecast window can be tested and
+ * computed from the same clock as the rest of the request.
+ */
+export function deterministicAdvice(context: AssistantContext, now = new Date()): AssistantAdvice {
   const category = context.category;
   const aqi = context.aqi;
   const pm25 = context.pollutants.pm2_5;
@@ -456,7 +460,7 @@ export function deterministicAdvice(context: AssistantContext): AssistantAdvice 
         'Close windows before traffic peaks.',
         'Do not ventilate while outdoor smell or haze is noticeable.',
       ],
-      bestWindow: findBestWindowText(context),
+      bestWindow: findBestWindowText(context, now),
       confidence: aqi === null ? 'low' : 'medium',
       dataUsed,
       fallback: true,
@@ -474,7 +478,7 @@ export function deterministicAdvice(context: AssistantContext): AssistantAdvice 
         'Damp-dust instead of dry sweeping and use a HEPA vacuum.',
         'Keep the home smoke-free and avoid ozone-generating devices.',
       ],
-      bestWindow: findBestWindowText(context),
+      bestWindow: findBestWindowText(context, now),
       confidence: aqi === null ? 'low' : 'medium',
       dataUsed,
       fallback: true,
@@ -492,7 +496,7 @@ export function deterministicAdvice(context: AssistantContext): AssistantAdvice 
         'Never idle a car in an attached garage or near a window.',
         'Use recirculated air while driving in heavy traffic.',
       ],
-      bestWindow: findBestWindowText(context),
+      bestWindow: findBestWindowText(context, now),
       confidence: aqi === null ? 'low' : 'medium',
       dataUsed,
       fallback: true,
@@ -510,15 +514,15 @@ export function deterministicAdvice(context: AssistantContext): AssistantAdvice 
       'Combine errands and avoid unnecessary idling.',
       'This is ambient city-level guidance, not a personal exposure or medical assessment.',
     ],
-    bestWindow: findBestWindowText(context),
+    bestWindow: findBestWindowText(context, now),
     confidence: aqi === null ? 'low' : 'medium',
     dataUsed,
     fallback: true,
   };
 }
 
-function findBestWindowText(context: AssistantContext): string {
-  return findBestWindow(context.hourly, context.profile).label;
+function findBestWindowText(context: AssistantContext, now: Date): string {
+  return findBestWindow(context.hourly, context.profile, now).label;
 }
 
 export function defaultProfile(): FamilyProfile {

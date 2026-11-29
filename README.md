@@ -72,7 +72,7 @@ Design principles:
 Run the app locally and capture screenshots from the dashboard, assistant, planner and indoor guide. Screenshots are stored in `docs/screenshots/` when generated for a submission build and are not required for local development.
 
 <!-- SCREENSHOTS -->
-No binary screenshots are committed in this repository to keep it well under the 10 MB limit.
+No binary screenshots are committed in this repository to keep it well under the 10 MB limit. No demo video URL is committed either; add the submission link before the final submission if the platform requires one.
 
 ## 6. Installation
 
@@ -95,7 +95,7 @@ Copy `.env.example` to `.env`. Variable names only are committed; no real keys a
 | `PORT` | API port | `3001` |
 | `ALLOWED_ORIGINS` | Comma-separated CORS allowlist | `http://localhost:5173` |
 | `GEMINI_API_KEY` | Server-only Gemini key. Leave blank for deterministic guidance. | empty |
-| `GEMINI_MODEL` | Gemini model ID | `gemini-3.5-flash-lite` |
+| `GEMINI_MODEL` | Gemini model ID; Gemini 3 uses `thinkingLevel`, older models use `temperature` | `gemini-3.5-flash-lite` |
 | `AIR_QUALITY_API_BASE` | Provider base URL | Open-Meteo air quality |
 | `GEOCODING_API_BASE` | Geocoding base URL | Open-Meteo geocoding |
 | `REVERSE_GEOCODE_API_BASE` | Device-location label provider | BigDataCloud reverse geocoding |
@@ -113,7 +113,7 @@ Copy `.env.example` to `.env`. Variable names only are committed; no real keys a
 2. Set `GEMINI_API_KEY` in `.env` on the **server** only.
 3. Restart the API. `/api/health` reports `aiConfigured: true`.
 
-The key is never imported by frontend code, embedded in the client bundle, logged, or returned by any endpoint. Without a key the assistant still works with labelled deterministic guidance.
+The key is never imported by frontend code, embedded in the client bundle, logged, or returned by any endpoint. Gemini 3 models receive `thinkingConfig.thinkingLevel: "minimal"` and no deprecated `temperature`; a custom older model receives `temperature` instead. Without a key the assistant still works with labelled deterministic guidance.
 
 ## 7. API documentation
 
@@ -154,7 +154,10 @@ Tests cover:
 - Location picker state browsing, device location, search errors, empty results and keyboard listbox navigation.
 - API validation, origin rejection, rate limiting, cache/stale behaviour, provider failures, upstream schema drift and the documented fallback endpoint.
 - Open-Meteo transformation, pure daily summaries, fresh observation selection and provider text cleaning.
-- Gemini structured parsing, prompt data delimiting/escaping, invalid response fallback and missing-key fallback.
+- Gemini structured parsing, prompt data delimiting/escaping, model-aware generation config, invalid response fallback and missing-key fallback.
+- Browser API response-schema validation, error-detail narrowing, network failures and URL construction.
+- Context isolation (profile changes do not re-render air-quality consumers) and a single injected clock for assistant/fallback windows.
+- Location reverse-geocode notices, null-safe insights and sanitized server logging.
 - Navigation links and page switching.
 
 Coverage tooling is not configured, so no coverage percentage is claimed. CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests, build and a high-severity dependency audit on Node 22.
@@ -185,13 +188,13 @@ Serve `dist/` with a static host and proxy `/api` to the Node process, or serve 
 - Helmet security headers, disabled `x-powered-by`.
 - Global and assistant-specific rate limits; rate limiting cannot be disabled in production.
 - Request timeouts for provider and Gemini calls.
-- Centralised error handler with safe client messages and no sensitive logs.
+- Centralised error handler with safe client messages and route/class-only server logs; request text and provider messages are not copied into logs.
 - Structured AI responses validated before display.
 - Dependency review: no unused runtime dependencies; `npm audit` should be run before each release.
 
 ### Accessibility
 
-The interface targets WCAG 2.2 AA. It provides skip links, one `<h1>` per page, named landmarks, labelled inputs, accessible status/error regions, decorative-icon hiding, screen-reader-only chart data tables, visible focus rings, reduced-motion support for both CSS and Framer Motion, a keyboard-operable city combobox with Arrow/Home/End/Enter/Escape support, and a mobile menu that moves focus to the first link and restores it on Escape. Known remaining gaps are tracked in `docs/CODE_QUALITY_AUDIT.md`: no automated axe/jsx-a11y checks are configured, duplicate screen-reader list numbering remains in a few places, and CSS is disabled in the jsdom test environment. Practical keyboard and route checks are recorded in the Attempt 2 final report; no automated conformance percentage is claimed.
+The interface targets WCAG 2.2 AA. It provides skip links, one `<h1>` per page, named landmarks, labelled inputs, accessible status/error regions, decorative-icon hiding, screen-reader-only chart data tables, visible focus rings, reduced-motion support for both CSS and Framer Motion, a keyboard-operable city combobox with Arrow/Home/End/Enter/Escape support, and a mobile menu that moves focus to the first link and restores it on Escape. Known remaining gaps are tracked in `docs/CODE_QUALITY_AUDIT.md`: no automated axe/jsx-a11y checks are configured, duplicate screen-reader list numbering remains in a few places, and CSS is disabled in the jsdom test environment. Practical keyboard and route checks are recorded in `docs/FINAL_ENGINEERING_REPORT.md`; no automated conformance percentage is claimed.
 
 ## 11. Known limitations
 

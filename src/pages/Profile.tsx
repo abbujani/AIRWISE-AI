@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HeartHandshake, LockKeyhole, Plus, RotateCcw, Trash2, UserPlus } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useProfile } from '../context/AppContext';
 import { Card, Chip, PageHeader } from '../components/ui';
 import { defaultProfile } from '../../shared/planning';
 import type { FamilyMember, FamilyProfile } from '../../shared/types';
+import {
+  ACTIVITY_TIME_OPTIONS,
+  BUDGET_OPTIONS,
+  COMMUTE_OPTIONS,
+  OUTDOOR_PREFERENCE_OPTIONS,
+  OUTDOOR_TIME_OPTIONS,
+  readOption,
+} from '../lib/profileOptions';
 
 export function Profile() {
-  const { profile, updateProfile, resetProfile } = useApp();
+  const { profile, updateProfile, resetProfile } = useProfile();
   const [newName, setNewName] = useState('');
   const [savedTick, setSavedTick] = useState(0);
 
@@ -105,20 +113,20 @@ export function Profile() {
                       id={`preference-${member.id}`}
                       className="input max-w-[180px] py-1.5 text-xs"
                       value={member.outdoorPreference}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const preference = readOption(event.target.value, OUTDOOR_PREFERENCE_OPTIONS);
+                        if (!preference) return;
                         commit({
                           ...profile,
                           members: profile.members.map((item) =>
-                            item.id === member.id
-                              ? { ...item, outdoorPreference: event.target.value as FamilyMember['outdoorPreference'] }
-                              : item,
+                            item.id === member.id ? { ...item, outdoorPreference: preference } : item,
                           ),
-                        })
-                      }
+                        });
+                      }}
                     >
-                      <option value="low">Short</option>
-                      <option value="medium">Moderate</option>
-                      <option value="high">Long</option>
+                      {OUTDOOR_PREFERENCE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
                     </select>
                   </div>
                 </li>
@@ -155,36 +163,46 @@ export function Profile() {
             <div className="mt-4 space-y-4">
               <div>
                 <label htmlFor="profile-commute" className="label">Preferred commute</label>
-                <select id="profile-commute" className="input mt-1.5" value={profile.preferredCommute} onChange={(event) => commit({ ...profile, preferredCommute: event.target.value as FamilyProfile['preferredCommute'] })}>
-                  <option value="walk">Walking</option>
-                  <option value="transit">Public transport</option>
-                  <option value="cycle">Cycling</option>
-                  <option value="car">Car</option>
+                <select id="profile-commute" className="input mt-1.5" value={profile.preferredCommute} onChange={(event) => {
+                  const value = readOption(event.target.value, COMMUTE_OPTIONS);
+                  if (value) commit({ ...profile, preferredCommute: value });
+                }}>
+                  {COMMUTE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label htmlFor="profile-outdoor" className="label">Typical outdoor time</label>
-                <select id="profile-outdoor" className="input mt-1.5" value={profile.outdoorTime} onChange={(event) => commit({ ...profile, outdoorTime: event.target.value as FamilyProfile['outdoorTime'] })}>
-                  <option value="short">Short trips</option>
-                  <option value="medium">A moderate amount</option>
-                  <option value="long">Long sessions</option>
+                <select id="profile-outdoor" className="input mt-1.5" value={profile.outdoorTime} onChange={(event) => {
+                  const value = readOption(event.target.value, OUTDOOR_TIME_OPTIONS);
+                  if (value) commit({ ...profile, outdoorTime: value });
+                }}>
+                  {OUTDOOR_TIME_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label htmlFor="profile-activity" className="label">Preferred activity time</label>
-                <select id="profile-activity" className="input mt-1.5" value={profile.activityTime} onChange={(event) => commit({ ...profile, activityTime: event.target.value as FamilyProfile['activityTime'] })}>
-                  <option value="morning">Morning</option>
-                  <option value="afternoon">Afternoon</option>
-                  <option value="evening">Evening</option>
-                  <option value="flexible">Flexible</option>
+                <select id="profile-activity" className="input mt-1.5" value={profile.activityTime} onChange={(event) => {
+                  const value = readOption(event.target.value, ACTIVITY_TIME_OPTIONS);
+                  if (value) commit({ ...profile, activityTime: value });
+                }}>
+                  {ACTIVITY_TIME_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label htmlFor="profile-budget" className="label">Indoor improvement budget</label>
-                <select id="profile-budget" className="input mt-1.5" value={profile.budget} onChange={(event) => commit({ ...profile, budget: event.target.value as FamilyProfile['budget'] })}>
-                  <option value="free">Free actions only</option>
-                  <option value="low">Low-cost actions</option>
-                  <option value="medium">Medium budget</option>
+                <select id="profile-budget" className="input mt-1.5" value={profile.budget} onChange={(event) => {
+                  const value = readOption(event.target.value, BUDGET_OPTIONS);
+                  if (value) commit({ ...profile, budget: value });
+                }}>
+                  {BUDGET_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
             </div>

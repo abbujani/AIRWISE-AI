@@ -125,4 +125,31 @@ describe('location picker', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByPlaceholderText(/current: Mumbai/i)).toBeInTheDocument();
   });
+
+  it('surfaces a hidden place-lookup failure after locating by coordinates', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/reverse-geocode')) {
+          return Promise.resolve(jsonResponse({ error: 'Lookup unavailable' }, 503));
+        }
+        return Promise.resolve(jsonResponse(sampleAirQuality));
+      }),
+    );
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (success: PositionCallback) => {
+          success({ coords: { latitude: 28.6139, longitude: 77.209 } } as GeolocationPosition);
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.click(screen.getByRole('button', { name: /use my current location/i }));
+    expect(await screen.findByText(/Place lookup was unavailable/i)).toBeInTheDocument();
+    expect(await screen.findByPlaceholderText(/current: Current location/i)).toBeInTheDocument();
+  });
 });

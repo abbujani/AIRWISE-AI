@@ -11,7 +11,7 @@ import {
   Sparkles,
   Wind,
 } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality } from '../context/AppContext';
 import { formatTimestamp } from '../../shared/aqi';
 
 const FEATURES = [
@@ -39,7 +39,7 @@ const FEATURES = [
 ];
 
 export function Landing() {
-  const { data, location } = useApp();
+  const { data, location } = useAirQuality();
 
   return (
     <div className="overflow-hidden">

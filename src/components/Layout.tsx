@@ -18,7 +18,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality } from '../context/AppContext';
 import { LocationSearch } from './LocationSearch';
 import { formatTimestamp } from '../../shared/aqi';
 
@@ -44,7 +44,7 @@ function navClass({ isActive }: { isActive: boolean }): string {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { data, loading, refreshing, load, theme, toggleTheme, location } = useApp();
+  const { data, loading, refreshing, load, theme, toggleTheme, location } = useAirQuality();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const mobileNav = useRef<HTMLElement>(null);

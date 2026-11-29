@@ -34,6 +34,22 @@ const adviceSchema = z.object({
   confidence: z.enum(['high', 'medium', 'low']),
 });
 
+/**
+ * Gemini 3 uses `thinkingLevel`; older models reject that field and still
+ * accept `temperature`. Keep the model-specific setting isolated here so the
+ * default low-cost model stays deterministic without breaking custom models.
+ */
+function generationConfigFor(model: string) {
+  const base = {
+    responseMimeType: 'application/json',
+    responseSchema,
+    maxOutputTokens: 2048,
+  };
+  return /^gemini-3(?:\.|$)/.test(model)
+    ? { ...base, thinkingConfig: { thinkingLevel: 'minimal' } }
+    : { ...base, temperature: 0.35 };
+}
+
 /** Escapes markup so user text cannot close the data envelope in the prompt. */
 function asData(value: string, max = 600): string {
   return cleanText(value, max).replace(/</g, '‹').replace(/>/g, '›');
@@ -82,7 +98,7 @@ Return JSON with keys: answer (string), bullets (array of strings), bestWindow (
 
 export interface GeminiService {
   isConfigured: boolean;
-  advise(context: AssistantContext): Promise<AssistantAdvice>;
+  advise(context: AssistantContext, now?: Date): Promise<AssistantAdvice>;
 }
 
 /** Gemini integration with structured JSON, timeout and deterministic fallback. */
@@ -94,10 +110,10 @@ export function createGeminiService(config: {
 }): GeminiService {
   return {
     isConfigured: config.apiKey.length > 0,
-    async advise(context) {
+    async advise(context, now = new Date()) {
       if (!config.apiKey) {
         return {
-          ...deterministicAdvice(context),
+          ...deterministicAdvice(context, now),
           notice: 'Gemini is not configured. Showing deterministic rule-based guidance.',
         };
       }
@@ -114,19 +130,14 @@ export function createGeminiService(config: {
             },
             body: JSON.stringify({
               contents: [{ role: 'user', parts: [{ text: buildPrompt(context) }] }],
-              generationConfig: {
-                responseMimeType: 'application/json',
-                responseSchema,
-                temperature: 0.35,
-                maxOutputTokens: 650,
-              },
+              generationConfig: generationConfigFor(config.model),
             }),
             signal: AbortSignal.timeout(config.timeoutMs),
           },
         );
         if (!response.ok) {
           return {
-            ...deterministicAdvice(context),
+            ...deterministicAdvice(context, now),
             notice: `Gemini request failed (${response.status}). Showing deterministic guidance.`,
           };
         }
@@ -151,7 +162,7 @@ export function createGeminiService(config: {
         };
       } catch {
         return {
-          ...deterministicAdvice(context),
+          ...deterministicAdvice(context, now),
           notice: 'Gemini is temporarily unavailable. Showing deterministic guidance.',
         };
       }

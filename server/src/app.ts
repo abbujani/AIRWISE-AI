@@ -2,7 +2,7 @@ import cors from 'cors';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
-import { ZodError, type ZodType } from 'zod';
+import { z, ZodError, type ZodType } from 'zod';
 import { categoryForAqi } from '../../shared/aqi.js';
 import { buildDailyPlan, deterministicAdvice } from '../../shared/planning.js';
 import type { AirQualityData, AssistantContext, CityResult } from '../../shared/types.js';
@@ -30,6 +30,22 @@ function validate<T>(schema: ZodType<T>, value: unknown): T {
   return schema.parse(value);
 }
 
+type RawAssistantContext = z.infer<typeof assistantBodySchema>['context'];
+
+/** Server-owned defaults live in one place so both assistant routes agree. */
+function normalizeAssistantContext(raw: RawAssistantContext): AssistantContext {
+  return {
+    ...raw,
+    location: {
+      ...raw.location,
+      id: raw.location.id ?? 'selected',
+      name: raw.location.name ?? 'Selected location',
+    },
+    category: categoryForAqi(raw.aqi),
+    history: raw.history.slice(-6),
+  };
+}
+
 /** Internal status-bearing error used for explicit CORS rejection. */
 class StatusError extends Error {
   constructor(readonly status: number, message: string) {
@@ -39,7 +55,7 @@ class StatusError extends Error {
 }
 
 /** Centralised safe error handler - internal messages never reach clients. */
-export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
   if (res.headersSent) return next(error);
   if (error instanceof ZodError) {
     res.status(400).json({
@@ -54,8 +70,11 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
   const errorStatus = typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
   const status = typeof errorStatus === 'number' && errorStatus >= 400 && errorStatus < 500 ? errorStatus : 500;
   if (status === 500) {
-    const message = error instanceof Error ? error.message.slice(0, 160) : 'unknown';
-    console.error(`[airwise-api] request failed: ${message}`);
+    // Log the route and error class only: provider messages and request bodies
+    // can contain user-supplied text and must not be copied into logs.
+    const route = req.originalUrl.split('?')[0] ?? req.path;
+    const kind = error instanceof Error ? error.name : 'unknown';
+    console.error(`[airwise-api] ${req.method} ${route} failed (${kind})`);
   }
   const message =
     status === 400
@@ -181,7 +200,7 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
         latitude: query.lat,
         longitude: query.lon,
       };
-      const key = `aqi:${location.latitude.toFixed(3)}:${location.longitude.toFixed(3)}`;
+      const key = `aqi:${location.latitude.toFixed(3)}:${location.longitude.toFixed(3)}:${query.name.toLowerCase()}`;
       const cached = cache.get<AirQualityData>(key);
       if (cached && query.refresh !== 'true') return res.json(cached);
 
@@ -216,13 +235,7 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
   app.post('/api/assistant', aiLimiter, async (req, res, next) => {
     try {
       const { context: raw } = validate(assistantBodySchema, req.body);
-      const context: AssistantContext = {
-        ...raw,
-        location: { ...raw.location, id: raw.location.id ?? 'selected', name: raw.location.name ?? 'Selected location' },
-        category: categoryForAqi(raw.aqi),
-        history: raw.history.slice(-6),
-      };
-      const advice = await aiService.advise(context);
+      const advice = await aiService.advise(normalizeAssistantContext(raw), now());
       return res.json(advice);
     } catch (error) {
       return next(error);
@@ -250,13 +263,7 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
   app.post('/api/guidance', (req, res, next) => {
     try {
       const { context: raw } = validate(assistantBodySchema, req.body);
-      return res.json(
-        deterministicAdvice({
-          ...raw,
-          location: { ...raw.location, id: raw.location.id ?? 'selected', name: raw.location.name ?? 'Selected location' },
-          category: categoryForAqi(raw.aqi),
-        }),
-      );
+      return res.json(deterministicAdvice(normalizeAssistantContext(raw), now()));
     } catch (error) {
       return next(error);
     }

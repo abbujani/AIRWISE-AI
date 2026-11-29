@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, CircleDollarSign, Clock3, Filter, House, ShieldAlert, Sparkles, Wrench } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality, useProfile } from '../context/AppContext';
 import { Card, Chip, EmptyState, PageHeader } from '../components/ui';
 import { buildIndoorTips, ventilationAdvice } from '../../shared/planning';
 import type { Budget, IndoorTip } from '../../shared/types';
+import { BUDGET_OPTIONS, BUDGET_SHORT_LABEL, readOption } from '../lib/profileOptions';
 
 const CATEGORIES: Array<{ id: IndoorTip['category'] | 'all'; label: string }> = [
   { id: 'all', label: 'All' },
@@ -15,7 +16,7 @@ const CATEGORIES: Array<{ id: IndoorTip['category'] | 'all'; label: string }> = 
   { id: 'smoke', label: 'Smoke' },
 ];
 
-const COST_LABEL: Record<Budget, string> = { free: 'Free', low: 'Low cost', medium: 'Medium cost' };
+const budgetLabel = (value: Budget) => BUDGET_SHORT_LABEL[value];
 const COST_STYLE: Record<Budget, string> = {
   free: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-100',
   low: 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-100',
@@ -23,7 +24,8 @@ const COST_STYLE: Record<Budget, string> = {
 };
 
 export function Indoor() {
-  const { data, profile, updateProfile } = useApp();
+  const { data } = useAirQuality();
+  const { profile, updateProfile } = useProfile();
   const [category, setCategory] = useState<IndoorTip['category'] | 'all'>('all');
 
   const tips = useMemo(() => {
@@ -99,7 +101,7 @@ export function Indoor() {
               <Chip className="bg-brand-50 text-brand-800 dark:bg-brand-500/15 dark:text-brand-200">
                 <Wrench className="h-3 w-3" aria-hidden="true" /> {CATEGORIES.find((item) => item.id === tip.category)?.label}
               </Chip>
-              <Chip className={COST_STYLE[tip.cost]}><CircleDollarSign className="h-3 w-3" aria-hidden="true" /> {COST_LABEL[tip.cost]}</Chip>
+              <Chip className={COST_STYLE[tip.cost]}><CircleDollarSign className="h-3 w-3" aria-hidden="true" /> {budgetLabel(tip.cost)}</Chip>
             </div>
             <h3 className="mt-4 text-lg font-bold">{tip.title}</h3>
             <div className="mt-3 flex-1 space-y-2.5 text-sm">
@@ -132,7 +134,7 @@ export function Indoor() {
           <House className="mt-0.5 h-5 w-5 shrink-0 text-brand-600 dark:text-brand-300" aria-hidden="true" />
           <div>
             <p className="font-semibold">Match tips to your budget</p>
-            <p className="mt-1 text-sm text-muted">Your current preference: {COST_LABEL[profile.budget]}. This is used by the assistant, not a spend tracker.</p>
+            <p className="mt-1 text-sm text-muted">Your current preference: {budgetLabel(profile.budget)}. This is used by the assistant, not a spend tracker.</p>
           </div>
         </div>
         <label htmlFor="budget-select" className="sr-only">Budget preference</label>
@@ -140,11 +142,14 @@ export function Indoor() {
           id="budget-select"
           className="input max-w-[200px]"
           value={profile.budget}
-          onChange={(event) => updateProfile({ ...profile, budget: event.target.value as Budget })}
+          onChange={(event) => {
+            const value = readOption(event.target.value, BUDGET_OPTIONS);
+            if (value) updateProfile({ ...profile, budget: value });
+          }}
         >
-          <option value="free">Free</option>
-          <option value="low">Low cost</option>
-          <option value="medium">Medium cost</option>
+          {BUDGET_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
         </select>
       </Card>
 

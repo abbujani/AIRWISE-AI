@@ -73,6 +73,16 @@ describe('deterministic planning', () => {
     expect(advice.answer.toLowerCase()).not.toContain('medically safe');
   });
 
+  it('uses the injected clock consistently for deterministic assistant windows', () => {
+    const early = new Date('2026-11-28T00:00:00');
+    const late = new Date('2026-11-28T09:00:00');
+    const earlyAdvice = deterministicAdvice(assistantContext, early);
+    const lateAdvice = deterministicAdvice(assistantContext, late);
+    expect(earlyAdvice.bestWindow).toBe(findBestWindow(assistantContext.hourly, assistantContext.profile, early).label);
+    expect(lateAdvice.bestWindow).toBe(findBestWindow(assistantContext.hourly, assistantContext.profile, late).label);
+    expect(earlyAdvice.bestWindow).not.toBe(lateAdvice.bestWindow);
+  });
+
   it('shares one alert default between the profile and assistant fallback', () => {
     expect(profile.alerts).toEqual(defaultAlertPreferences());
   });

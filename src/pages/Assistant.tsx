@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Bot, CircleAlert, Send, Sparkles, Trash2, UserRound } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useAirQuality, useProfile } from '../context/AppContext';
 import { Card, Chip, ErrorPanel, PageHeader } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { deterministicAdvice } from '../../shared/planning';
@@ -21,17 +21,23 @@ const SUGGESTIONS = [
   'How can I reduce pollution exposure during commuting?',
 ];
 
-function buildContext(question: string, context: Pick<AssistantContext, 'location' | 'aqi' | 'category' | 'pollutants' | 'hourly' | 'profile'>, history: Message[]): AssistantContext {
+export function buildContext(
+  question: string,
+  context: Pick<AssistantContext, 'location' | 'aqi' | 'category' | 'pollutants' | 'hourly' | 'profile'>,
+  history: ReadonlyArray<Pick<Message, 'role' | 'text'>>,
+  now = new Date(),
+): AssistantContext {
   return {
     ...context,
     question,
-    localTime: new Date().toLocaleString(),
+    localTime: now.toLocaleString(),
     history: history.slice(-6).map(({ role, text }) => ({ role, text })),
   };
 }
 
 export function Assistant() {
-  const { data, profile, location } = useApp();
+  const { data, location } = useAirQuality();
+  const { profile } = useProfile();
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
@@ -71,13 +77,14 @@ export function Assistant() {
     const history = messages;
     setMessages((current) => [...current, userMessage]);
     setBusy(true);
+    const askedAt = new Date();
     try {
-      const advice = await api.assistant(buildContext(question, base, history));
+      const advice = await api.assistant(buildContext(question, base, history, askedAt));
       const replyId = nextId.current;
       nextId.current += 1;
       setMessages((current) => [...current, { id: replyId, role: 'assistant', text: advice.answer, advice }]);
     } catch (caught) {
-      const fallback = deterministicAdvice(buildContext(question, base, history));
+      const fallback = deterministicAdvice(buildContext(question, base, history, askedAt), askedAt);
       const notice = caught instanceof ApiError ? caught.message : 'The assistant is temporarily unavailable.';
       const replyId = nextId.current;
       nextId.current += 1;
@@ -246,7 +253,13 @@ export function Assistant() {
             </ul>
             <p className="mt-3 border-t border-line pt-3 text-xs text-muted">No medical information is requested or stored.</p>
           </Card>
-          {error ? <ErrorPanel message={error} /> : null}
+          {error ? (
+            <ErrorPanel
+              message={error}
+              title="Assistant request could not be completed"
+              detail="A rule-based fallback was added to the conversation. No readings were invented."
+            />
+          ) : null}
         </aside>
       </div>
     </div>
