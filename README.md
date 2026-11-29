@@ -154,7 +154,7 @@ Tests cover:
 
 1. Import the repository into Vercel.
 2. Set `GEMINI_API_KEY`, `ALLOWED_ORIGINS` (your Vercel domain) and other variables in **Project Settings → Environment Variables**.
-3. `vercel.json` builds the Vite frontend into `dist/` and deploys `api/index.ts` for `/api/*`.
+3. `vercel.json` builds the Vite frontend into `dist/`, compiles the server into `dist-server/`, and deploys `api/index.js` with `dist-server/**` included for `/api/*`.
 
 ### Node host
 
