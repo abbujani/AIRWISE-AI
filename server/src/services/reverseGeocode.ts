@@ -1,11 +1,19 @@
 import { z } from 'zod';
 import type { CityResult } from '../../../shared/types.js';
+import { fetchJson, parseProviderPayload } from '../http.js';
+import { cleanText } from '../text.js';
+
+const optionalText = z
+  .string()
+  .transform((value) => cleanText(value, 120))
+  .pipe(z.string().max(120))
+  .optional();
 
 const reverseSchema = z.object({
-  city: z.string().max(120).optional(),
-  locality: z.string().max(120).optional(),
-  principalSubdivision: z.string().max(120).optional(),
-  countryName: z.string().max(120).optional(),
+  city: optionalText,
+  locality: optionalText,
+  principalSubdivision: optionalText,
+  countryName: optionalText,
 });
 
 export interface ReverseGeocodeClient {
@@ -25,13 +33,10 @@ export function createReverseGeocodeClient(config: {
       url.searchParams.set('longitude', longitude.toFixed(5));
       url.searchParams.set('localityLanguage', 'en');
 
-      const doFetch = config.fetchImpl ?? fetch;
-      const response = await doFetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(config.timeoutMs),
-      });
-      if (!response.ok) throw new Error(`Reverse geocoder responded with ${response.status}`);
-      const parsed = reverseSchema.parse(await response.json());
+      const parsed = parseProviderPayload(
+        reverseSchema,
+        await fetchJson(url, config.timeoutMs, config.fetchImpl),
+      );
 
       return {
         id: `${latitude.toFixed(4)},${longitude.toFixed(4)}`,

@@ -40,7 +40,7 @@ flowchart LR
 Design principles:
 
 - **Deterministic first.** Pollution categories, alerts, ventilation decisions and planner blocks use fixed rules in `shared/`.
-- **AI as explanation and personalisation.** Gemini receives only current readings and explicit user preferences. It never supplies measurements.
+- **AI as explanation and personalisation.** Gemini receives the user's question, current readings, a short hourly forecast, local time, saved household preferences and up to six recent conversation turns. It never supplies measurements.
 - **No fabricated live data.** Provider failures produce an explicit unavailable state; no sample readings are substituted.
 - **Separation of concerns.** Browser, server and shared domain logic are separate modules with strict TypeScript.
 
@@ -54,7 +54,7 @@ Design principles:
 | Daily planner | Pollution-aware morning, outdoor, commute, exercise and evening blocks; user-adjustable activity time, commute and outdoor preference. |
 | Indoor centre | Ventilation tied to outdoor air, HEPA guidance, low-cost filter box, kitchen capture, dust control, humidity and smoke-free rules. Each tip has what/why/when/cost/steps. |
 | Pollution insights | Hourly and daily charts, peak/low hours, day-to-day changes and a clear distinction between ambient readings, planning estimates and personal measurements. |
-| Smart alerts | Poor AQI, elevated PM2.5, forecast spikes, routine changes and stale data. All thresholds are configurable. Explicitly in-app only. |
+| Smart alerts | Poor AQI, elevated PM2.5, forecast spikes, routine changes and stale data. The AQI threshold is user-configurable; PM2.5/spike triggers and EPA bands are fixed conservative rules. Explicitly in-app only. |
 | Family profile | Optional household labels, activity preferences, commute, budget and alert settings. No medical information. |
 | About & sources | Provider attribution, index bands, AI explanation and limitations. |
 
@@ -93,7 +93,6 @@ Copy `.env.example` to `.env`. Variable names only are committed; no real keys a
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `PORT` | API port | `3001` |
-| `NODE_ENV` | Runtime mode | `development` |
 | `ALLOWED_ORIGINS` | Comma-separated CORS allowlist | `http://localhost:5173` |
 | `GEMINI_API_KEY` | Server-only Gemini key. Leave blank for deterministic guidance. | empty |
 | `GEMINI_MODEL` | Gemini model ID | `gemini-3.5-flash-lite` |
@@ -105,6 +104,8 @@ Copy `.env.example` to `.env`. Variable names only are committed; no real keys a
 | `PROVIDER_TIMEOUT_MS` | Provider request timeout | `8000` |
 | `RATE_LIMIT_ENABLED` | Set to `false` for local tests only | enabled |
 | `VITE_API_BASE` | Browser API base path | `/api` |
+
+`NODE_ENV` is intentionally not stored in `.env`; the host or CI process sets it. Rate limiting defaults to enabled and is enforced in production.
 
 ### Gemini setup
 
@@ -130,26 +131,33 @@ All endpoints return JSON. Errors include a safe `error` string and, for validat
 
 Example response fields for `/api/aqi`: `aqi`, `category.level`, `pollutants`, `hourly[]`, `daily[]`, `observedAt`, `standard`, `source`, `live`, `stale`, `notes`.
 
+Caching is per server instance with a bounded FIFO entry limit and in-flight request deduplication. `refresh=true` bypasses a cache hit. If a refresh fails, cached values are returned with `stale: true`, the original `live` flag preserved and a bounded note appended; when no cache exists, an explicitly unavailable snapshot is returned instead of invented readings.
+
 ## 8. Testing and verification
 
 ```bash
-npm run typecheck   # strict TypeScript checks (browser, server, tests)
+npm run typecheck   # strict TypeScript checks (browser, shared, tests, Vite config)
 npm run lint        # ESLint 9 flat config
 npm test            # Vitest: domain logic, components, endpoints, AI failure paths
-npm run build       # type check + production Vite build + compiled Express server
-npm run verify      # all of the above in sequence
+npm run test:watch  # Vitest watch mode during development
+npm run build       # typecheck + production Vite build + compiled Express server (also checks server)
+npm run verify      # typecheck, lint, test and build in sequence; build re-runs typecheck
 ```
 
 Tests cover:
 
-- AQI band boundaries and deterministic guidance.
-- Planner, alerts, ventilation and indoor tips.
-- Dashboard loading, success and error states.
-- Assistant structured response, structured failure fallback and disabled form states.
-- Profile form validation and member add/remove.
+- AQI band boundaries, including 100/101 and 200/201, and deterministic guidance.
+- Planner, alerts, ventilation and indoor tips, including schedule-aware windows and shared alert defaults.
+- Dashboard loading, success, HTTP-200 unavailable snapshots and rejected-fetch error states.
+- Assistant structured responses, typed questions with conversation history, clear chat, disabled form states and unavailable AQI display.
+- Profile validation, 12-member cap, Enter-to-add, reset and localStorage persistence.
+- Location picker state browsing, device location, search errors, empty results and keyboard listbox navigation.
+- API validation, origin rejection, rate limiting, cache/stale behaviour, provider failures, upstream schema drift and the documented fallback endpoint.
+- Open-Meteo transformation, pure daily summaries, fresh observation selection and provider text cleaning.
+- Gemini structured parsing, prompt data delimiting/escaping, invalid response fallback and missing-key fallback.
 - Navigation links and page switching.
-- API validation, rate limiting, provider failure handling and data transformation.
-- Gemini structured parsing, invalid response fallback and missing-key fallback.
+
+Coverage tooling is not configured, so no coverage percentage is claimed. CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests, build and a high-severity dependency audit on Node 22.
 
 ## 9. Deployment
 
@@ -181,15 +189,20 @@ Serve `dist/` with a static host and proxy `/api` to the Node process, or serve 
 - Structured AI responses validated before display.
 - Dependency review: no unused runtime dependencies; `npm audit` should be run before each release.
 
+### Accessibility
+
+The interface targets WCAG 2.2 AA. It provides skip links, one `<h1>` per page, named landmarks, labelled inputs, accessible status/error regions, decorative-icon hiding, screen-reader-only chart data tables, visible focus rings, reduced-motion support for both CSS and Framer Motion, a keyboard-operable city combobox with Arrow/Home/End/Enter/Escape support, and a mobile menu that moves focus to the first link and restores it on Escape. Known remaining gaps are tracked in `docs/CODE_QUALITY_AUDIT.md`: no automated axe/jsx-a11y checks are configured, duplicate screen-reader list numbering remains in a few places, and CSS is disabled in the jsdom test environment. Practical keyboard and route checks are recorded in the Attempt 2 final report; no automated conformance percentage is claimed.
+
 ## 11. Known limitations
 
 - CAMS model values represent an area (about 45 km globally, 11 km in Europe), not the air at your doorstep.
 - Hourly forecasts are updated periodically and can change; recheck before long outdoor sessions.
 - AirWise does not collect personal exposure measurements, health data or medical advice.
 - Alerts are in-app only; no push notification service is configured.
-- The in-process cache is per server instance; multi-instance deployments may cache independently.
+- The bounded in-process cache is per server instance; multi-instance deployments may cache independently.
 - Gemini accuracy depends on the provider response and model availability; deterministic rules remain authoritative for AQI bands.
 - Open-Meteo's free API is non-commercial; commercial use requires a provider licence.
+- Two moderate `react-router-dom` advisories remain; the high-severity gate is clean and the upgrade should be rechecked before the next release.
 
 ## 12. Data sources and attribution
 

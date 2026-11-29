@@ -68,8 +68,16 @@ describe('API endpoints', () => {
     const badCoords = await request(appWith()).get('/api/aqi?lat=120&lon=77.209&name=Delhi');
     expect(badCoords.status).toBe(400);
     expect(badCoords.body.details[0].field).toBe('lat');
+    const emptyCoords = await request(appWith()).get('/api/aqi?lat=&lon=&name=Delhi');
+    expect(emptyCoords.status).toBe(400);
     const badQuery = await request(appWith()).get('/api/places?q=a');
     expect(badQuery.status).toBe(400);
+  });
+
+  it('rejects disallowed browser origins with 403', async () => {
+    const response = await request(appWith()).get('/api/health').set('Origin', 'https://untrusted.example');
+    expect(response.status).toBe(403);
+    expect(response.body.error).toBe('Origin not allowed');
   });
 
   it('reports malformed JSON as a client error', async () => {
@@ -137,6 +145,48 @@ describe('API endpoints', () => {
     expect(response.body.live).toBe(false);
     expect(response.body.aqi).toBeNull();
     expect(response.body.notes[0]).toMatch(/No example readings are substituted/);
+  });
+
+  it('keeps cached values labelled live and caps stale-failure notes', async () => {
+    let calls = 0;
+    const flaky = createApp(config, {
+      airClient: {
+        ...fakeAir,
+        async fetchAirQuality() {
+          calls += 1;
+          if (calls === 1) return sampleAirQuality;
+          throw new Error('provider down');
+        },
+      },
+    });
+    let last: request.Response | undefined;
+    for (let index = 0; index < 12; index += 1) {
+      last = await request(flaky).get('/api/aqi?lat=28.6139&lon=77.209&name=Delhi&refresh=true');
+    }
+    expect(last?.status).toBe(200);
+    expect(last?.body.live).toBe(true);
+    expect(last?.body.stale).toBe(true);
+    expect(last?.body.notes).toHaveLength(10);
+  });
+
+  it('reports upstream schema drift as an internal error, not a client error', async () => {
+    const brokenClient = createOpenMeteoClient({
+      airBase: 'https://air.example',
+      geoBase: 'https://geo.example',
+      timeoutMs: 1000,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ results: 'not-an-array' }), { status: 200 })) as unknown as typeof fetch,
+    });
+    const response = await request(createApp(config, { airClient: brokenClient }))
+      .get('/api/places?q=del');
+    expect(response.status).toBe(500);
+    expect(response.body.error).toBe('Request could not be completed');
+  });
+
+  it('serves deterministic guidance through the documented fallback endpoint', async () => {
+    const response = await request(appWith()).post('/api/guidance').send({ context: assistantContext });
+    expect(response.status).toBe(200);
+    expect(response.body.fallback).toBe(true);
   });
 
   it('applies the assistant rate limit when enabled', async () => {

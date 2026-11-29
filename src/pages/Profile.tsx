@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HeartHandshake, LockKeyhole, Plus, RotateCcw, Trash2, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -9,12 +9,17 @@ import type { FamilyMember, FamilyProfile } from '../../shared/types';
 export function Profile() {
   const { profile, updateProfile, resetProfile } = useApp();
   const [newName, setNewName] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [savedTick, setSavedTick] = useState(0);
+
+  useEffect(() => {
+    if (savedTick === 0) return;
+    const timer = window.setTimeout(() => setSavedTick(0), 1600);
+    return () => window.clearTimeout(timer);
+  }, [savedTick]);
 
   const commit = (next: FamilyProfile) => {
     updateProfile(next);
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 1600);
+    setSavedTick((tick) => tick + 1);
   };
 
   const addMember = () => {
@@ -36,13 +41,13 @@ export function Profile() {
         title="Make recommendations feel like yours"
         description="Add only the household context you are comfortable sharing. No health conditions, diagnoses or precise locations are requested."
         action={
-          <button type="button" className="btn-secondary" onClick={() => { resetProfile(); setSaved(true); }}>
+          <button type="button" className="btn-secondary" onClick={() => { resetProfile(); setSavedTick((tick) => tick + 1); }}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" /> Reset
           </button>
         }
       />
 
-      {saved ? <p role="status" className="mb-4 rounded-xl border border-brand-300 bg-brand-50 px-4 py-3 text-sm text-brand-900 dark:bg-brand-500/10 dark:text-brand-100">Preferences saved in this browser.</p> : null}
+      {savedTick > 0 ? <p role="status" className="mb-4 rounded-xl border border-brand-300 bg-brand-50 px-4 py-3 text-sm text-brand-900 dark:bg-brand-500/10 dark:text-brand-100">Preferences saved in this browser.</p> : null}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="space-y-5">

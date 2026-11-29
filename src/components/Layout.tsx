@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import {
   Activity,
@@ -46,6 +46,20 @@ function navClass({ isActive }: { isActive: boolean }): string {
 export function Layout({ children }: { children: ReactNode }) {
   const { data, loading, refreshing, load, theme, toggleTheme, location } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const mobileNav = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    mobileNav.current?.querySelector<HTMLAnchorElement>('a')?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [menuOpen]);
 
   return (
     <div className="min-h-screen">
@@ -83,6 +97,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-20 border-b border-line bg-canvas/90 backdrop-blur">
           <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6">
             <button
+              ref={menuButton}
               type="button"
               onClick={() => setMenuOpen((open) => !open)}
               className="btn-secondary px-2.5 py-2 lg:hidden"
@@ -116,21 +131,33 @@ export function Layout({ children }: { children: ReactNode }) {
           <div className="border-t border-line px-4 py-2 sm:hidden">
             <LocationSearch compact />
           </div>
-          {menuOpen ? (
-            <nav id="mobile-navigation" aria-label="Mobile navigation" className="border-t border-line bg-surface px-4 py-3 lg:hidden">
-              <div className="grid grid-cols-2 gap-2">
-                {NAV.map((item) => (
-                  <NavLink key={item.to} to={item.to} className={navClass} onClick={() => setMenuOpen(false)}>
-                    <item.icon className="h-4 w-4" aria-hidden="true" />
-                    {item.label}
-                  </NavLink>
-                ))}
-              </div>
-            </nav>
-          ) : null}
+          <nav
+            ref={mobileNav}
+            id="mobile-navigation"
+            aria-label="Mobile navigation"
+            hidden={!menuOpen}
+            className="border-t border-line bg-surface px-4 py-3 lg:hidden"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              {NAV.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={navClass}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    menuButton.current?.focus();
+                  }}
+                >
+                  <item.icon className="h-4 w-4" aria-hidden="true" />
+                  {item.label}
+                </NavLink>
+              ))}
+            </div>
+          </nav>
         </header>
 
-        <main id="main-content" className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:pb-12">
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:pb-12">
           {children}
         </main>
 
@@ -141,6 +168,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  aria-label={item.label}
                   className={({ isActive }) =>
                     `flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium ${isActive ? 'text-brand-600 dark:text-brand-300' : 'text-muted'}`
                   }

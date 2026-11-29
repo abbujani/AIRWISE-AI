@@ -4,9 +4,11 @@ import {
   buildAlerts,
   buildDailyPlan,
   buildIndoorTips,
+  defaultAlertPreferences,
   deterministicAdvice,
   findBestWindow,
   ventilationAdvice,
+  ventilationGuidance,
 } from '../../shared/planning';
 import { assistantContext, profile, sampleAirQuality } from '../fixtures';
 
@@ -15,8 +17,12 @@ describe('AQI category rules', () => {
     expect(categoryForAqi(0).level).toBe('good');
     expect(categoryForAqi(50).level).toBe('good');
     expect(categoryForAqi(51).level).toBe('moderate');
+    expect(categoryForAqi(100).level).toBe('moderate');
+    expect(categoryForAqi(101).level).toBe('sensitive');
     expect(categoryForAqi(150).level).toBe('sensitive');
     expect(categoryForAqi(151).level).toBe('unhealthy');
+    expect(categoryForAqi(200).level).toBe('unhealthy');
+    expect(categoryForAqi(201).level).toBe('very-unhealthy');
     expect(categoryForAqi(300).level).toBe('very-unhealthy');
     expect(categoryForAqi(301).level).toBe('hazardous');
     expect(categoryForAqi(null).level).toBe('unknown');
@@ -65,5 +71,27 @@ describe('deterministic planning', () => {
     expect(advice.fallback).toBe(true);
     expect(advice.dataUsed.join(' ')).toContain('US AQI');
     expect(advice.answer.toLowerCase()).not.toContain('medically safe');
+  });
+
+  it('shares one alert default between the profile and assistant fallback', () => {
+    expect(profile.alerts).toEqual(defaultAlertPreferences());
+  });
+
+  it('withholds ventilation advice only when both inputs are missing', () => {
+    expect(ventilationGuidance(null, null).openWindows).toBe(false);
+    expect(ventilationGuidance(null, 20).openWindows).toBe(true);
+    expect(ventilationGuidance(120, null).openWindows).toBe(false);
+  });
+
+  it('honours the activity-time schedule with forecast-only samples', () => {
+    const forecast = [
+      { time: '2026-11-28T08:00', aqi: 20 },
+      { time: '2026-11-28T09:00', aqi: 30 },
+      { time: '2026-11-28T18:00', aqi: 180 },
+      { time: '2026-11-28T19:00', aqi: 190 },
+    ];
+    const now = new Date('2026-11-28T00:00:00');
+    expect(findBestWindow(forecast, { activityTime: 'morning' }, now).meanAqi).toBeCloseTo(25);
+    expect(findBestWindow(forecast, { activityTime: 'evening' }, now).meanAqi).toBeCloseTo(185);
   });
 });

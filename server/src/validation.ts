@@ -1,28 +1,23 @@
 import { z } from 'zod';
-
-const stripControlCharacters = (value: string) =>
-  Array.from(value)
-    .filter((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      return code > 0x1f && code !== 0x7f;
-    })
-    .join('');
-
-const clean = (value: string) => stripControlCharacters(value).replace(/\s+/g, ' ').trim();
-
-const text = (max: number) => z.string().transform(clean).pipe(z.string().min(1).max(max));
+import { cleanText, cleanedText, optionalCleanedText } from './text.js';
 
 const latitude = z.number().finite().min(-90).max(90);
 const longitude = z.number().finite().min(-180).max(180);
 
+/** Empty query parameters must not coerce to the valid coordinate (0, 0). */
+const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+const latitudeQuery = z.preprocess(blankToUndefined, z.coerce.number().pipe(latitude));
+const longitudeQuery = z.preprocess(blankToUndefined, z.coerce.number().pipe(longitude));
+
 const locationSchema = z.object({
-  id: z.string().max(120).default('selected'),
-  name: text(120),
-  region: z.string().max(120).optional(),
-  country: z.string().max(120).optional(),
+  id: z.string().transform((value) => cleanText(value)).pipe(z.string().max(120)).default('selected'),
+  name: cleanedText(120),
+  region: optionalCleanedText(120),
+  country: optionalCleanedText(120),
   latitude,
   longitude,
-  timezone: z.string().max(80).optional(),
+  timezone: optionalCleanedText(80),
 });
 
 const pollutantSchema = z.object({
@@ -51,12 +46,12 @@ const alertPreferencesSchema = z.object({
 });
 
 const profileSchema = z.object({
-  householdName: text(80),
+  householdName: cleanedText(80),
   members: z
     .array(
       z.object({
         id: z.string().max(80),
-        label: text(60),
+        label: cleanedText(60),
         outdoorPreference: z.enum(['low', 'medium', 'high']),
       }),
     )
@@ -69,26 +64,26 @@ const profileSchema = z.object({
 });
 
 export const aqiQuerySchema = z.object({
-  lat: z.coerce.number().finite().min(-90).max(90),
-  lon: z.coerce.number().finite().min(-180).max(180),
-  name: z.string().transform(clean).pipe(z.string().min(1).max(120)).default('Selected location'),
-  region: z.string().transform(clean).pipe(z.string().max(120)).optional(),
-  country: z.string().transform(clean).pipe(z.string().max(120)).optional(),
+  lat: latitudeQuery,
+  lon: longitudeQuery,
+  name: cleanedText(120).default('Selected location'),
+  region: optionalCleanedText(120),
+  country: optionalCleanedText(120),
   refresh: z.enum(['true', 'false']).optional(),
 });
 
 export const placeQuerySchema = z.object({
-  q: z.string().transform(clean).pipe(z.string().min(2).max(80)),
+  q: cleanedText(80).refine((value) => value.length >= 2, { message: 'Query must be at least 2 characters' }),
 });
 
 export const reverseQuerySchema = z.object({
-  lat: z.coerce.number().finite().min(-90).max(90),
-  lon: z.coerce.number().finite().min(-180).max(180),
+  lat: latitudeQuery,
+  lon: longitudeQuery,
 });
 
 export const assistantBodySchema = z.object({
   context: z.object({
-    question: text(600),
+    question: cleanedText(600),
     location: locationSchema,
     aqi: z.number().finite().min(0).max(1000).nullable(),
     category: categorySchema,
@@ -104,7 +99,7 @@ export const assistantBodySchema = z.object({
     localTime: z.string().max(60),
     profile: profileSchema.omit({ alerts: true }),
     history: z
-      .array(z.object({ role: z.enum(['user', 'assistant']), text: text(600) }))
+      .array(z.object({ role: z.enum(['user', 'assistant']), text: cleanedText(600) }))
       .max(8),
   }),
 });

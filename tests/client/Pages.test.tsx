@@ -39,6 +39,9 @@ describe('functional pages with live context', () => {
     const select = screen.getByLabelText(/preferred activity time/i);
     await user.selectOptions(select, 'morning');
     expect(select).toHaveValue('morning');
+    expect(await screen.findByText(/Walk short trips where accessibility and time allow/i)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/typical commute/i), 'car');
+    expect(await screen.findByText(/Combine errands into one trip and use recirculated air/i)).toBeInTheDocument();
   });
 
   it('creates and clears alerts from live readings and preferences', async () => {

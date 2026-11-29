@@ -117,9 +117,9 @@ export function Toggle({
       />
       <span
         aria-hidden="true"
-        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-canvas ${checked ? 'bg-brand-600' : 'bg-line'}`}
+        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full border transition peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-canvas ${checked ? 'border-brand-600 bg-brand-600' : 'border-muted bg-canvas'}`}
       >
-        <span className={`absolute left-1 top-1 h-4 w-4 rounded-full bg-white shadow transition ${checked ? 'translate-x-5' : ''}`} />
+        <span className={`absolute left-1 top-1 h-4 w-4 rounded-full shadow transition ${checked ? 'translate-x-5 bg-white' : 'bg-brand-600'}`} />
       </span>
     </label>
   );

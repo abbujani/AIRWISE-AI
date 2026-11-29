@@ -86,6 +86,23 @@ export const LEVEL_STYLE: Record<AqiLevel, { dot: string; chip: string; bar: str
   unknown: { dot: 'bg-slate-400', chip: 'bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-200', bar: '#94a3b8' },
 };
 
+const BAND_LABELS: Record<Exclude<AqiLevel, 'unknown'>, string> = {
+  good: 'Good',
+  moderate: 'Moderate',
+  sensitive: 'Sensitive groups',
+  unhealthy: 'Unhealthy',
+  'very-unhealthy': 'Very unhealthy',
+  hazardous: 'Hazardous',
+};
+
+/** Single source for the six EPA bands used by cards, charts and dashboards. */
+export const AQI_BANDS = (Object.keys(BAND_LABELS) as Array<Exclude<AqiLevel, 'unknown'>>).map((level) => ({
+  level,
+  label: BAND_LABELS[level],
+  range: RANGES[level],
+  color: LEVEL_STYLE[level].bar,
+}));
+
 /** Formats a timestamp stored as an ISO string in the user's locale. */
 export function formatTimestamp(value: string | null): string {
   if (!value) return 'Not reported';

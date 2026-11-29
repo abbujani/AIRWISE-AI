@@ -16,6 +16,29 @@ export class ApiError extends Error {
   }
 }
 
+interface ErrorEnvelope {
+  error?: unknown;
+  details?: unknown;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readError(payload: unknown, status: number): ApiError {
+  const envelope = asRecord(payload) as ErrorEnvelope | null;
+  const message = typeof envelope?.error === 'string' && envelope.error ? envelope.error : `Request failed (${status})`;
+  const details = Array.isArray(envelope?.details)
+    ? envelope.details.filter(
+        (item): item is { field: string; message: string } =>
+          typeof item === 'object' && item !== null && 'field' in item && 'message' in item,
+      )
+    : undefined;
+  return new ApiError(message, status, details);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -25,26 +48,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       signal: AbortSignal.timeout(20_000),
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'TimeoutError') {
+    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
       throw new ApiError('The server took too long to respond. Please retry.', 408);
     }
     throw new ApiError('Cannot reach the AirWise API. Check that the backend is running.', 0);
   }
 
-  const payload = (await response.json().catch(() => ({}))) as T & {
-    error?: string;
-    details?: Array<{ field: string; message: string }>;
-  };
-  if (!response.ok) {
-    throw new ApiError(payload.error ?? `Request failed (${response.status})`, response.status, payload.details);
+  const text = await response.text().catch(() => '');
+  let payload: unknown = {};
+  if (text) {
+    try {
+      payload = JSON.parse(text) as unknown;
+    } catch {
+      payload = {};
+    }
   }
-  return payload;
+
+  if (!response.ok) throw readError(payload, response.status);
+  return payload as T;
 }
 
 export const api = {
   health: () => request<{ status: string; aiConfigured: boolean; airProvider: string }>('/health'),
   places: (query: string) =>
-    request<{ results: CityResult[] }>(`/places?q=${encodeURIComponent(query)}`).then((data) => data.results),
+    request<{ results?: unknown }>(`/places?q=${encodeURIComponent(query)}`).then((data) =>
+      Array.isArray(data.results) ? (data.results as CityResult[]) : [],
+    ),
   reverseGeocode: (latitude: number, longitude: number) =>
     request<CityResult>(`/reverse-geocode?lat=${latitude}&lon=${longitude}`),
   airQuality: (params: { lat: number; lon: number; name: string; region?: string; country?: string }, refresh = false) => {

@@ -1,14 +1,9 @@
 import { Clock3, Database, Info, MapPin } from 'lucide-react';
-import { LEVEL_STYLE, POLLUTANTS, formatTimestamp, roundValue } from '../../shared/aqi';
+import { AQI_BANDS, LEVEL_STYLE, POLLUTANTS, formatTimestamp, roundValue } from '../../shared/aqi';
 import type { AirQualityData } from '../../shared/types';
 import { Card, Chip } from './ui';
 
-const SEGMENTS = [
-  { label: 'Good', color: '#10b981', width: 25 },
-  { label: 'Moderate', color: '#f59e0b', width: 25 },
-  { label: 'Sensitive', color: '#f97316', width: 25 },
-  { label: 'Unhealthy+', color: '#c026d3', width: 25 },
-];
+const SEGMENTS = AQI_BANDS.map((band) => ({ label: band.label, color: band.color, width: 100 / AQI_BANDS.length }));
 
 export function AqiOverview({ data }: { data: AirQualityData }) {
   const style = LEVEL_STYLE[data.category.level];
@@ -26,11 +21,13 @@ export function AqiOverview({ data }: { data: AirQualityData }) {
           <div className="mt-5 flex items-end gap-4">
             <div>
               <p className="label">Current US AQI</p>
-              <p className="mt-1 text-6xl font-extrabold leading-none tracking-tighter" aria-label={data.aqi === null ? 'US AQI unavailable' : `US AQI ${Math.round(data.aqi)}`}>
+              <span className="sr-only">{data.aqi === null ? 'US AQI unavailable' : `US AQI ${Math.round(data.aqi)}`}</span>
+              <p className="mt-1 text-6xl font-extrabold leading-none tracking-tighter" aria-hidden="true">
                 {data.aqi === null ? '—' : Math.round(data.aqi)}
               </p>
             </div>
             <Chip className={`mb-2 ${style.chip}`} title={data.category.range}>
+              <span className="sr-only">Index range {data.category.range}.</span>
               <span className={`h-2 w-2 rounded-full ${style.dot}`} aria-hidden="true" />
               {data.category.label}
             </Chip>
@@ -102,7 +99,11 @@ export function PollutantGrid({ data }: { data: AirQualityData }) {
               <h3 className="text-sm font-bold">{pollutant.label}</h3>
               <span className="text-[10px] font-medium text-muted">{pollutant.unit}</span>
             </div>
-            <p className="mt-3 text-2xl font-bold tabular-nums">{roundValue(value, value !== null && value < 10 ? 2 : 1)}</p>
+            <p className="mt-3 text-2xl font-bold tabular-nums">
+              <span className="sr-only">{pollutant.label} concentration: </span>
+              {roundValue(value, value !== null && value < 10 ? 2 : 1)}
+              <span className="sr-only"> {pollutant.unit}</span>
+            </p>
             <p className="mt-2 text-xs leading-relaxed text-muted">{pollutant.description}</p>
           </Card>
         );

@@ -26,10 +26,7 @@ function buildContext(question: string, context: Pick<AssistantContext, 'locatio
     ...context,
     question,
     localTime: new Date().toLocaleString(),
-    history: history
-      .filter((message) => Boolean(message.advice))
-      .slice(-6)
-      .map((message) => ({ role: message.role, text: message.text })),
+    history: history.slice(-6).map(({ role, text }) => ({ role, text })),
   };
 }
 
@@ -69,20 +66,25 @@ export function Assistant() {
     if (!question || !base || busy) return;
     setInput('');
     setError(null);
-    const userMessage: Message = { id: nextId.current++, role: 'user', text: question };
+    const userMessage: Message = { id: nextId.current, role: 'user', text: question };
+    nextId.current += 1;
     const history = messages;
     setMessages((current) => [...current, userMessage]);
     setBusy(true);
     try {
       const advice = await api.assistant(buildContext(question, base, history));
-      setMessages((current) => [...current, { id: nextId.current++, role: 'assistant', text: advice.answer, advice }]);
+      const replyId = nextId.current;
+      nextId.current += 1;
+      setMessages((current) => [...current, { id: replyId, role: 'assistant', text: advice.answer, advice }]);
     } catch (caught) {
       const fallback = deterministicAdvice(buildContext(question, base, history));
       const notice = caught instanceof ApiError ? caught.message : 'The assistant is temporarily unavailable.';
+      const replyId = nextId.current;
+      nextId.current += 1;
       setMessages((current) => [
         ...current,
         {
-          id: nextId.current++,
+          id: replyId,
           role: 'assistant',
           text: fallback.answer,
           advice: {
@@ -118,7 +120,9 @@ export function Assistant() {
       />
 
       {!data ? (
-        <div className="mb-5"><ErrorPanel message="Load a location before asking the assistant so answers can use real readings." /></div>
+        <p className="mb-5 rounded-xl border border-line bg-surface p-4 text-sm text-muted">
+          Load a location before asking the assistant so answers can use real readings.
+        </p>
       ) : null}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -128,13 +132,16 @@ export function Assistant() {
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-600 text-white"><Bot className="h-5 w-5" aria-hidden="true" /></span>
               <div>
                 <p className="text-sm font-bold">Family air assistant</p>
-                <p className="text-xs text-muted">Context: {data ? `${Math.round(data.aqi ?? 0)} AQI · ${location.name}` : 'awaiting data'}</p>
+                <p className="text-xs text-muted">Context: {data ? `${data.aqi === null ? 'AQI unavailable' : `${Math.round(data.aqi)} AQI`} · ${location.name}` : 'awaiting data'}</p>
               </div>
             </div>
             <Chip className="bg-elevated text-muted"><Sparkles className="h-3 w-3" aria-hidden="true" /> Gemini + rules</Chip>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-live="polite" aria-label="Conversation">
+          <p className="sr-only" role="status" aria-live="polite">
+            {busy ? 'AirWise is thinking…' : messages.length ? 'Response ready.' : ''}
+          </p>
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-label="Conversation">
             {messages.length === 0 ? (
               <div className="mx-auto max-w-lg rounded-xl border border-dashed border-line p-6 text-center">
                 <Bot className="mx-auto h-7 w-7 text-brand-600 dark:text-brand-300" aria-hidden="true" />
@@ -155,7 +162,7 @@ export function Assistant() {
                   ) : (
                     <>
                       <p className="leading-relaxed">{message.text}</p>
-                      {message.advice?.bullets.length ? (
+                      {message.advice?.bullets?.length ? (
                         <ul className="mt-3 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-muted">
                           {message.advice.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
                         </ul>
@@ -170,7 +177,7 @@ export function Assistant() {
                       {message.advice?.notice ? (
                         <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {message.advice.notice}</p>
                       ) : null}
-                      {message.advice?.dataUsed.length ? (
+                      {message.advice?.dataUsed?.length ? (
                         <p className="mt-2 text-[11px] text-muted">Used: {message.advice.dataUsed.join(' · ')}</p>
                       ) : null}
                     </>
@@ -181,7 +188,7 @@ export function Assistant() {
                 ) : null}
               </article>
             ))}
-            {busy ? <p className="text-sm text-muted" role="status">AirWise is thinking…</p> : null}
+            {busy ? <p className="text-sm text-muted">Thinking…</p> : null}
             <div ref={endRef} />
           </div>
 

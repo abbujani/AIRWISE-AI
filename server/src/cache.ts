@@ -8,7 +8,10 @@ export class TtlCache {
   private readonly values = new Map<string, CacheEntry<unknown>>();
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
-  constructor(private readonly ttlMs: number) {}
+  constructor(
+    private readonly ttlMs: number,
+    private readonly maxEntries = 500,
+  ) {}
 
   get<T>(key: string): T | undefined {
     const entry = this.values.get(key);
@@ -21,6 +24,10 @@ export class TtlCache {
   }
 
   set<T>(key: string, value: T): void {
+    if (!this.values.has(key) && this.values.size >= this.maxEntries) {
+      const oldest = this.values.keys().next().value as string | undefined;
+      if (oldest !== undefined) this.values.delete(oldest);
+    }
     this.values.set(key, { value, expiresAt: Date.now() + this.ttlMs });
   }
 

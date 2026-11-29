@@ -5,8 +5,14 @@ describe('environment validation', () => {
   it('applies safe defaults and parses origins', () => {
     const config = loadConfig({ NODE_ENV: 'test', ALLOWED_ORIGINS: 'http://localhost:5173, https://app.example/' });
     expect(config.PORT).toBe(3001);
+    expect(config.RATE_LIMIT_ENABLED).toBe(true);
     expect(config.GEMINI_API_KEY).toBe('');
     expect(allowedOrigins(config)).toEqual(['http://localhost:5173', 'https://app.example']);
+  });
+
+  it('starts production with rate limiting enabled when the flag is unset', () => {
+    const config = loadConfig({ NODE_ENV: 'production', ALLOWED_ORIGINS: 'https://app.example' });
+    expect(config.RATE_LIMIT_ENABLED).toBe(true);
   });
 
   it('allows Vercel deployment origins automatically', () => {

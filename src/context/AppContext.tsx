@@ -22,6 +22,16 @@ export const DEFAULT_LOCATION: LocationInfo = {
   longitude: 77.209,
 };
 
+// Stable initial values keep reset callbacks (and the memoised context value)
+// from changing on every render.
+const INITIAL_PROFILE = defaultProfile();
+const INITIAL_THEME: 'light' | 'dark' =
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-color-scheme: dark)')?.matches
+    ? 'dark'
+    : 'light';
+
 interface AppState {
   location: LocationInfo;
   data: AirQualityData | null;
@@ -50,15 +60,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [profile, setProfile, resetProfile] = useLocalStorage<FamilyProfile>('airwise.profile', defaultProfile());
-  const [theme, setTheme] = useLocalStorage<'light' | 'dark'>(
-    'airwise.theme',
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)')?.matches
-      ? 'dark'
-      : 'light',
-  );
+  const [profile, setProfile, resetProfile] = useLocalStorage<FamilyProfile>('airwise.profile', INITIAL_PROFILE);
+  const [theme, setTheme] = useLocalStorage<'light' | 'dark'>('airwise.theme', INITIAL_THEME);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -113,6 +116,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const toggleTheme = useCallback(() => setTheme((current) => (current === 'dark' ? 'light' : 'dark')), [setTheme]);
+
   const value = useMemo<AppState>(
     () => ({
       location,
@@ -126,9 +131,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectLocation,
       updateProfile: setProfile,
       resetProfile,
-      toggleTheme: () => setTheme((current) => (current === 'dark' ? 'light' : 'dark')),
+      toggleTheme,
     }),
-    [location, data, loading, refreshing, error, profile, theme, load, selectLocation, setProfile, resetProfile, setTheme],
+    [location, data, loading, refreshing, error, profile, theme, load, selectLocation, setProfile, resetProfile, toggleTheme],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

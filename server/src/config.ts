@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const booleanish = z.enum(['true', 'false']).optional().transform((value) => value === 'true');
+const booleanish = z.enum(['true', 'false']).default('true').transform((value) => value === 'true');
 const host = z.string().trim().min(1).max(253).optional();
 
 const schema = z.object({

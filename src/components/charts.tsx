@@ -103,7 +103,7 @@ export function DailyTrend({ daily }: { daily: DaySummary[] }) {
               contentStyle={{ borderRadius: 12, border: '1px solid rgb(var(--line))', background: 'rgb(var(--surface))', color: 'rgb(var(--ink))', fontSize: 12 }}
             />
             <Line type="monotone" dataKey="aqi" name="Mean US AQI" stroke="#0d9488" strokeWidth={2.5} dot={{ r: 3 }} />
-            <Line type="monotone" dataKey="pm25" name="Mean PM2.5" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
+            <Line type="monotone" dataKey="pm25" name="Mean PM2.5" stroke="#b45309" strokeWidth={2} dot={{ r: 3 }} />
           </LineChart>
         </ResponsiveContainer>
       </div>

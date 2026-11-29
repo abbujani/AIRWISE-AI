@@ -2,16 +2,17 @@ import { Link } from 'react-router-dom';
 import { BookOpen, Database, ExternalLink, FileText, GitBranch, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Card, PageHeader } from '../components/ui';
-import { formatTimestamp } from '../../shared/aqi';
+import { AQI_BANDS, formatTimestamp } from '../../shared/aqi';
+import type { AqiLevel } from '../../shared/types';
 
-const BANDS = [
-  ['0–50', 'Good', 'Ordinary plans can continue.'],
-  ['51–100', 'Moderate', 'Generally reasonable; watch symptoms.'],
-  ['101–150', 'Unhealthy for sensitive groups', 'Shorten strenuous outdoor activity.'],
-  ['151–200', 'Unhealthy', 'Move exercise indoors.'],
-  ['201–300', 'Very unhealthy', 'Avoid outdoor exertion; filter indoor air.'],
-  ['301+', 'Hazardous', 'Stay indoors with filtered air; follow local advice.'],
-];
+const BAND_NOTES: Record<Exclude<AqiLevel, 'unknown'>, string> = {
+  good: 'Ordinary plans can continue.',
+  moderate: 'Generally reasonable; watch symptoms.',
+  sensitive: 'Shorten strenuous outdoor activity.',
+  unhealthy: 'Move exercise indoors.',
+  'very-unhealthy': 'Avoid outdoor exertion; filter indoor air.',
+  hazardous: 'Stay indoors with filtered air; follow local advice.',
+};
 
 export function About() {
   const { data, location } = useApp();
@@ -51,7 +52,7 @@ export function About() {
         <Card className="p-5">
           <h2 className="flex items-center gap-2 text-base font-bold"><Sparkles className="h-4 w-4 text-brand-600 dark:text-brand-300" aria-hidden="true" /> How the AI is used</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            A server-side Gemini service receives only the current readings, a short hourly forecast and the household preferences you saved. It returns a structured JSON answer with bullets, a best window and a confidence level.
+            A server-side Gemini service receives your question, the current readings, a short hourly forecast, local time, the household preferences you saved and up to six recent conversation turns. It returns a structured JSON answer with bullets, a best window and a confidence level.
           </p>
           <p className="mt-3 text-sm leading-relaxed text-muted">
             Pollution bands, planner choices and alerts are computed with deterministic rules in both the API and browser. If Gemini is unavailable or unconfigured, the assistant clearly labels deterministic guidance instead.
@@ -75,11 +76,11 @@ export function About() {
                 </tr>
               </thead>
               <tbody>
-                {BANDS.map(([range, label, note]) => (
-                  <tr key={range} className="border-b border-line/70 last:border-0">
-                    <td className="py-2.5 pr-4 font-semibold tabular-nums">{range}</td>
-                    <td className="py-2.5 pr-4">{label}</td>
-                    <td className="py-2.5 text-muted">{note}</td>
+                {AQI_BANDS.map((band) => (
+                  <tr key={band.level} className="border-b border-line/70 last:border-0">
+                    <td className="py-2.5 pr-4 font-semibold tabular-nums">{band.range}</td>
+                    <td className="py-2.5 pr-4">{band.label}</td>
+                    <td className="py-2.5 text-muted">{BAND_NOTES[band.level]}</td>
                   </tr>
                 ))}
               </tbody>

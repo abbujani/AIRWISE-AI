@@ -1,3 +1,4 @@
+import { MotionConfig } from 'framer-motion';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { About } from './pages/About';
@@ -12,8 +13,9 @@ import { Profile } from './pages/Profile';
 
 export default function App() {
   return (
-    <Layout>
-      <Routes>
+    <MotionConfig reducedMotion="user">
+      <Layout>
+        <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/assistant" element={<Assistant />} />
@@ -23,8 +25,9 @@ export default function App() {
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/about" element={<About />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Layout>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Layout>
+    </MotionConfig>
   );
 }

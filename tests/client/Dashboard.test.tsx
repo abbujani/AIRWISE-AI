@@ -49,4 +49,28 @@ describe('AQI dashboard', () => {
     resolve(jsonResponse(sampleAirQuality));
     await waitFor(() => expect(screen.queryByText('Loading air-quality data…')).not.toBeInTheDocument());
   });
+
+  it('renders an explicit unavailable snapshot returned with HTTP 200', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          ...sampleAirQuality,
+          aqi: null,
+          category: { level: 'unknown', label: 'Data unavailable', range: '—', explanation: 'x', guidance: 'y' },
+          hourly: [],
+          daily: [],
+          live: false,
+          stale: true,
+          observedAt: null,
+          notes: ['Live data unavailable: offline. No example readings are substituted.'],
+        }),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText('Data unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/No example readings are substituted/);
+    expect(screen.getByText('No forecast window available')).toBeInTheDocument();
+    expect(screen.queryByText('168')).not.toBeInTheDocument();
+  });
 });

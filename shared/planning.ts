@@ -21,10 +21,25 @@ export interface TimeWindow {
 
 const finiteAqi = (value: number | null): value is number => value !== null && Number.isFinite(value);
 
-function preferredHours(profile: FamilyProfile): [number, number] {
-  if (profile.activityTime === 'morning') return [6, 11];
-  if (profile.activityTime === 'afternoon') return [12, 17];
-  if (profile.activityTime === 'evening') return [17, 21];
+export function defaultAlertPreferences(): AlertPreferences {
+  return {
+    poorAqi: true,
+    risingPm25: true,
+    forecastSpike: true,
+    activityChanges: true,
+    staleData: true,
+    aqiThreshold: 100,
+  };
+}
+
+function isPoorLevel(level: string): boolean {
+  return level === 'sensitive' || level === 'unhealthy' || level === 'very-unhealthy' || level === 'hazardous';
+}
+
+function preferredHours(activityTime: FamilyProfile['activityTime']): [number, number] {
+  if (activityTime === 'morning') return [6, 11];
+  if (activityTime === 'afternoon') return [12, 17];
+  if (activityTime === 'evening') return [17, 21];
   return [7, 20];
 }
 
@@ -32,8 +47,14 @@ function preferredHours(profile: FamilyProfile): [number, number] {
  * Picks a two-hour low-index window from the provider forecast. This is a
  * planning aid based on ambient city-level index values, not a safety guarantee.
  */
-export function findBestWindow(hourly: HourSample[], profile: FamilyProfile, now = new Date()): TimeWindow {
-  const [from, to] = preferredHours(profile);
+type ForecastSample = Pick<HourSample, 'time' | 'aqi'>;
+
+export function findBestWindow(
+  hourly: ReadonlyArray<ForecastSample>,
+  schedule: Pick<FamilyProfile, 'activityTime'>,
+  now = new Date(),
+): TimeWindow {
+  const [from, to] = preferredHours(schedule.activityTime);
   const upcoming = hourly
     .filter((sample) => finiteAqi(sample.aqi))
     .filter((sample) => {
@@ -51,7 +72,7 @@ export function findBestWindow(hourly: HourSample[], profile: FamilyProfile, now
     if (!sample) continue;
     const hour = new Date(sample.time).getHours();
     if (hour < from || hour >= to) continue;
-    const pair = [sample, upcoming[i + 1]].filter((item): item is HourSample => Boolean(item));
+    const pair = [sample, upcoming[i + 1]].filter((item): item is ForecastSample => Boolean(item));
     const values = pair.map((item) => item.aqi).filter(finiteAqi);
     if (values.length === 0) continue;
     const meanAqi = values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -81,15 +102,15 @@ export function findBestWindow(hourly: HourSample[], profile: FamilyProfile, now
   return best ?? { start: '', end: '', label: 'No forecast window available', meanAqi: null };
 }
 
-/** Outdoor-air-dependent window guidance. Kept deterministic and conservative. */
-export function ventilationAdvice(data: AirQualityData): {
+export interface VentilationGuidance {
   openWindows: boolean;
   title: string;
   detail: string;
   duration: string;
-} {
-  const aqi = data.aqi;
-  const pm25 = data.pollutants.pm2_5;
+}
+
+/** Outdoor-air-dependent window guidance. Kept deterministic and conservative. */
+export function ventilationGuidance(aqi: number | null, pm25: number | null): VentilationGuidance {
   if (aqi === null && pm25 === null) {
     return {
       openWindows: false,
@@ -121,6 +142,11 @@ export function ventilationAdvice(data: AirQualityData): {
     detail: 'Outdoor conditions are in the lowest AQI band. Cross-ventilate away from heavy traffic where possible.',
     duration: '10–20 minutes',
   };
+}
+
+/** Backwards-compatible wrapper for callers that already hold air-quality data. */
+export function ventilationAdvice(data: AirQualityData): VentilationGuidance {
+  return ventilationGuidance(data.aqi, data.pollutants.pm2_5);
 }
 
 export function buildIndoorTips(data: AirQualityData): IndoorTip[] {
@@ -231,37 +257,55 @@ export function buildIndoorTips(data: AirQualityData): IndoorTip[] {
   ];
 }
 
+function morningRecommendation(level: string, poor: boolean): string {
+  if (level === 'unknown') return 'Check a fresh local reading before opening windows or heading out.';
+  if (poor) return 'Keep windows closed, prepare breakfast with a lid and check the forecast window before planning outdoor time.';
+  return 'Briefly cross-ventilate if outdoor air is clean, then close windows before the traffic peak.';
+}
+
+function outdoorRecommendation(level: string, poor: boolean, windowLabel: string): string {
+  if (level === 'unknown') return 'Outdoor timing is withheld because live readings are unavailable.';
+  if (poor) return `Keep outdoor time brief and low-effort; use ${windowLabel} only if you still need to go out.`;
+  return `Plan outdoor time around ${windowLabel}, the lowest-index window in the available forecast.`;
+}
+
+function commuteRecommendation(commute: FamilyProfile['preferredCommute'], poor: boolean): string {
+  if (commute === 'car') {
+    return poor
+      ? 'Combine errands into one trip and use recirculated air in heavy traffic.'
+      : 'Walk or cycle for short errands where practical instead of unnecessary car trips.';
+  }
+  if (commute === 'transit') return 'Keep your transit plan; combine errands to reduce total time outdoors on poor-air days.';
+  if (commute === 'cycle') {
+    return poor
+      ? 'Swap cycling for transit on the highest-index hours and choose a lower-traffic route.'
+      : 'Cycling works well; use a lower-traffic route where available.';
+  }
+  return 'Walk short trips where accessibility and time allow; avoid busy-road routes.';
+}
+
 export function buildDailyPlan(data: AirQualityData, profile: FamilyProfile, now = new Date()): DailyPlan {
   const window = findBestWindow(data.hourly, profile, now);
-  const level = categoryForAqi(data.aqi).level;
-  const poor = level === 'unhealthy' || level === 'very-unhealthy' || level === 'hazardous' || level === 'sensitive';
-  const commute = profile.preferredCommute;
+  const category = categoryForAqi(data.aqi);
+  const level = category.level;
+  const poor = isPoorLevel(level);
+  const windowLabel = window.label;
 
   const blocks: PlannerBlock[] = [
     {
       id: 'morning',
       title: 'Morning at home',
       time: '06:00–09:00',
-      recommendation:
-        level === 'unknown'
-          ? 'Check a fresh local reading before opening windows or heading out.'
-          : poor
-            ? 'Keep windows closed, prepare breakfast with a lid and check the forecast window before planning outdoor time.'
-            : 'Briefly cross-ventilate if outdoor air is clean, then close windows before the traffic peak.',
+      recommendation: morningRecommendation(level, poor),
       alternative: 'Indoor stretching or a short reading routine for children.',
-      reason: `Current US AQI category: ${categoryForAqi(data.aqi).label}.`,
+      reason: `Current US AQI category: ${category.label}.`,
       mode: 'home',
     },
     {
       id: 'outdoor',
       title: 'Outdoor activity',
-      time: window.label,
-      recommendation:
-        level === 'unknown'
-          ? 'Outdoor timing is withheld because live readings are unavailable.'
-          : poor
-            ? `Keep outdoor time brief and low-effort; use ${window.label} only if you still need to go out.`
-            : `Plan outdoor time around ${window.label}, the lowest-index window in the available forecast.`,
+      time: windowLabel,
+      recommendation: outdoorRecommendation(level, poor, windowLabel),
       alternative: poor ? 'Indoor games, library time or a home workout.' : 'A walk in a park away from a busy road.',
       reason:
         window.meanAqi !== null
@@ -273,18 +317,7 @@ export function buildDailyPlan(data: AirQualityData, profile: FamilyProfile, now
       id: 'commute',
       title: 'Commuting and errands',
       time: 'All day',
-      recommendation:
-        commute === 'car'
-          ? poor
-            ? 'Combine errands into one trip and use recirculated air in heavy traffic.'
-            : 'Walk or cycle for short errands where practical instead of unnecessary car trips.'
-          : commute === 'transit'
-            ? 'Keep your transit plan; combine errands to reduce total time outdoors on poor-air days.'
-            : commute === 'cycle'
-              ? poor
-                ? 'Swap cycling for transit on the highest-index hours and choose a lower-traffic route.'
-                : 'Cycling works well; use a lower-traffic route where available.'
-              : 'Walk short trips where accessibility and time allow; avoid busy-road routes.',
+      recommendation: commuteRecommendation(profile.preferredCommute, poor),
       alternative: 'Carpool or combine errands when a car journey is necessary.',
       reason: 'Transport choices change both personal exposure and emissions.',
       mode: 'commute',
@@ -292,7 +325,7 @@ export function buildDailyPlan(data: AirQualityData, profile: FamilyProfile, now
     {
       id: 'exercise',
       title: 'Exercise',
-      time: poor ? 'Indoor' : window.label,
+      time: poor ? 'Indoor' : windowLabel,
       recommendation: poor ? 'Move strenuous exercise indoors today.' : 'Schedule the harder session in the lower-index window.',
       alternative: poor ? 'Bodyweight circuit, yoga or stair climbing at home.' : 'Outdoor walk or easy run away from traffic.',
       reason: 'Activity increases breathing rate, so timing and location matter.',
@@ -309,13 +342,15 @@ export function buildDailyPlan(data: AirQualityData, profile: FamilyProfile, now
     },
   ];
 
+  const summary = poor
+    ? `A lower-exposure day in ${data.location.name}. Prioritise indoor alternatives and check the next forecast update.`
+    : `A workable day for outdoor plans in ${data.location.name}. Use the highlighted window and recheck before leaving.`;
+
   return {
-    generatedAt: new Date().toISOString(),
+    generatedAt: now.toISOString(),
     location: data.location.name,
     aqi: data.aqi,
-    summary: poor
-      ? `A lower-exposure day in ${data.location.name}. Prioritise indoor alternatives and check the next forecast update.`
-      : `A workable day for outdoor plans in ${data.location.name}. Use the highlighted window and recheck before leaving.`,
+    summary,
     blocks,
   };
 }
@@ -380,7 +415,7 @@ export function buildAlerts(data: AirQualityData, prefs: AlertPreferences, now =
 
   if (prefs.activityChanges) {
     const level = categoryForAqi(aqi).level;
-    if (level === 'sensitive' || level === 'unhealthy' || level === 'very-unhealthy' || level === 'hazardous') {
+    if (isPoorLevel(level)) {
       alerts.push({
         id: 'activity',
         severity: 'action',
@@ -399,7 +434,7 @@ export function deterministicAdvice(context: AssistantContext): AssistantAdvice 
   const category = context.category;
   const aqi = context.aqi;
   const pm25 = context.pollutants.pm2_5;
-  const poor = ['sensitive', 'unhealthy', 'very-unhealthy', 'hazardous'].includes(category.level);
+  const poor = isPoorLevel(category.level);
   const question = context.question.toLowerCase();
   const aboutWindows = /window|ventilat|fresh air/.test(question);
   const aboutIndoor = /indoor|home|house|filter|purifier|clean/.test(question);
@@ -412,22 +447,7 @@ export function deterministicAdvice(context: AssistantContext): AssistantAdvice 
   ];
 
   if (aboutWindows) {
-    const ventilation = ventilationAdvice({
-      aqi,
-      category,
-      pollutants: context.pollutants,
-      hourly: [],
-      daily: [],
-      observedAt: null,
-      fetchedAt: '',
-      live: true,
-      stale: false,
-      notes: [],
-      location: context.location,
-      standard: 'US EPA AQI',
-      source: '',
-      sourceUrl: '',
-    });
+    const ventilation = ventilationGuidance(aqi, pm25);
     return {
       answer: `${ventilation.title}. ${ventilation.detail}`,
       bullets: [
@@ -498,28 +518,7 @@ export function deterministicAdvice(context: AssistantContext): AssistantAdvice 
 }
 
 function findBestWindowText(context: AssistantContext): string {
-  const hourly: HourSample[] = context.hourly.map((item) => ({
-    time: item.time,
-    aqi: item.aqi,
-    pollutants: { pm2_5: null, pm10: null, ozone: null, nitrogen_dioxide: null, carbon_monoxide: null },
-  }));
-  const fallbackProfile: FamilyProfile = {
-    householdName: context.profile.householdName,
-    members: context.profile.members,
-    preferredCommute: context.profile.preferredCommute,
-    outdoorTime: context.profile.outdoorTime,
-    activityTime: context.profile.activityTime,
-    budget: context.profile.budget,
-    alerts: {
-      poorAqi: true,
-      risingPm25: true,
-      forecastSpike: true,
-      activityChanges: true,
-      staleData: true,
-      aqiThreshold: 100,
-    },
-  };
-  return findBestWindow(hourly, fallbackProfile).label;
+  return findBestWindow(context.hourly, context.profile).label;
 }
 
 export function defaultProfile(): FamilyProfile {
@@ -530,13 +529,6 @@ export function defaultProfile(): FamilyProfile {
     outdoorTime: 'medium',
     activityTime: 'flexible',
     budget: 'low',
-    alerts: {
-      poorAqi: true,
-      risingPm25: true,
-      forecastSpike: true,
-      activityChanges: true,
-      staleData: true,
-      aqiThreshold: 100,
-    },
+    alerts: defaultAlertPreferences(),
   };
 }

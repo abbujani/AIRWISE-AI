@@ -5,7 +5,7 @@ import { rateLimit } from 'express-rate-limit';
 import { ZodError, type ZodType } from 'zod';
 import { categoryForAqi } from '../../shared/aqi.js';
 import { buildDailyPlan, deterministicAdvice } from '../../shared/planning.js';
-import type { AirQualityData, AssistantContext, CityResult, FamilyProfile } from '../../shared/types.js';
+import type { AirQualityData, AssistantContext, CityResult } from '../../shared/types.js';
 import { TtlCache } from './cache.js';
 import { allowedOrigins, type AppConfig } from './config.js';
 import { createGeminiService, type GeminiService } from './services/gemini.js';
@@ -30,8 +30,17 @@ function validate<T>(schema: ZodType<T>, value: unknown): T {
   return schema.parse(value);
 }
 
+/** Internal status-bearing error used for explicit CORS rejection. */
+class StatusError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = 'StatusError';
+  }
+}
+
 /** Centralised safe error handler - internal messages never reach clients. */
-export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) return next(error);
   if (error instanceof ZodError) {
     res.status(400).json({
       error: 'Invalid request',
@@ -49,16 +58,26 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     console.error(`[airwise-api] request failed: ${message}`);
   }
   const message =
-    status === 400 ? 'Invalid request' : status === 413 ? 'Payload too large' : status === 429 ? 'Too many requests' : 'Request could not be completed';
+    status === 400
+      ? 'Invalid request'
+      : status === 403
+        ? 'Origin not allowed'
+        : status === 413
+          ? 'Payload too large'
+          : status === 429
+            ? 'Too many requests'
+            : 'Request could not be completed';
   res.status(status).json({ error: message });
 };
 
 export function createApp(config: AppConfig, deps: AppDependencies = {}) {
   const app = express();
+  const now = deps.now ?? (() => new Date());
   const airClient = deps.airClient ?? createOpenMeteoClient({
     airBase: config.AIR_QUALITY_API_BASE,
     geoBase: config.GEOCODING_API_BASE,
     timeoutMs: config.PROVIDER_TIMEOUT_MS,
+    now,
   });
   const aiService = deps.aiService ?? createGeminiService({
     apiKey: config.GEMINI_API_KEY,
@@ -70,7 +89,7 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
     timeoutMs: config.PROVIDER_TIMEOUT_MS,
   });
   const cache = new TtlCache(config.API_CACHE_TTL_MS);
-  const now = deps.now ?? (() => new Date());
+  const validOrigins = allowedOrigins(config);
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -78,8 +97,8 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || allowedOrigins(config).includes(origin)) return callback(null, true);
-        return callback(new Error('Origin not allowed'));
+        if (!origin || validOrigins.includes(origin)) return callback(null, true);
+        return callback(new StatusError(403, 'Origin not allowed'));
       },
       methods: ['GET', 'POST', 'OPTIONS'],
       allowedHeaders: ['Content-Type'],
@@ -174,7 +193,12 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
         } catch (providerError) {
           const message = providerError instanceof Error ? providerError.message.slice(0, 120) : 'unknown error';
           const fallback = cached
-            ? { ...cached, live: true, stale: true, notes: [...cached.notes, `Refresh failed: ${message}. Showing cached values.`] }
+            ? {
+                ...cached,
+                live: cached.live,
+                stale: true,
+                notes: [...cached.notes, `Refresh failed: ${message}. Showing cached values.`].slice(-10),
+              }
             : unavailableAirQuality(location, message);
           cache.set(key, fallback);
           cache.markStale(key);
@@ -217,7 +241,7 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
         sourceUrl: 'https://open-meteo.com/en/docs/air-quality-api',
         live: !raw.stale,
       };
-      return res.json(buildDailyPlan(data, profile as FamilyProfile, now()));
+      return res.json(buildDailyPlan(data, profile, now()));
     } catch (error) {
       return next(error);
     }

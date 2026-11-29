@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, CalendarDays, CircleHelp, Clock3, RefreshCw, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -5,10 +6,11 @@ import { AqiOverview, PollutantGrid } from '../components/AqiOverview';
 import { DailyTrend, HourlyTrend } from '../components/charts';
 import { Card, ErrorPanel, LoadingState, PageHeader } from '../components/ui';
 import { findBestWindow } from '../../shared/planning';
-import { formatHour } from '../../shared/aqi';
+import { AQI_BANDS, formatHour } from '../../shared/aqi';
 
 export function Dashboard() {
   const { data, loading, refreshing, error, load, profile, location } = useApp();
+  const bestWindow = useMemo(() => (data ? findBestWindow(data.hourly, profile) : null), [data, profile]);
 
   return (
     <div>
@@ -51,11 +53,11 @@ export function Dashboard() {
 
             <div className="flex flex-col gap-5">
               <Card className="bg-gradient-to-br from-brand-600 to-brand-800 p-5 text-white">
-                <p className="text-xs font-semibold uppercase tracking-widest text-white/70">Suggested window</p>
+                <p className="text-xs font-semibold uppercase tracking-widest text-white/90">Suggested window</p>
                 <p className="mt-2 text-2xl font-bold">
-                  {findBestWindow(data.hourly, profile).label}
+                  {bestWindow?.label ?? 'No forecast window available'}
                 </p>
-                <p className="mt-2 text-sm text-white/80">
+                <p className="mt-2 text-sm text-white/90">
                   Selected from the available forecast using your preferred activity time ({profile.activityTime}). This is a planning aid, not a safety guarantee.
                 </p>
                 <Link to="/planner" className="mt-4 inline-flex items-center gap-2 rounded-lg bg-white/15 px-3 py-2 text-sm font-semibold hover:bg-white/25">
@@ -65,11 +67,9 @@ export function Dashboard() {
               <Card className="p-5">
                 <h2 className="flex items-center gap-2 text-base font-bold"><CircleHelp className="h-4 w-4 text-brand-600 dark:text-brand-300" aria-hidden="true" /> Index categories</h2>
                 <ul className="mt-3 space-y-2 text-xs text-muted">
-                  <li><strong className="text-ink">Good</strong> 0–50 · ordinary outdoor plans</li>
-                  <li><strong className="text-ink">Moderate</strong> 51–100 · generally reasonable</li>
-                  <li><strong className="text-ink">Sensitive groups</strong> 101–150 · shorten strenuous activity</li>
-                  <li><strong className="text-ink">Unhealthy</strong> 151–200 · move exercise indoors</li>
-                  <li><strong className="text-ink">Very unhealthy / hazardous</strong> 201+ · stay indoors with filtered air</li>
+                  {AQI_BANDS.map((band) => (
+                    <li key={band.level}><strong className="text-ink">{band.label}</strong> {band.range}</li>
+                  ))}
                 </ul>
                 <Link to="/about" className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline dark:text-brand-300">
                   How the index is calculated <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -91,9 +91,9 @@ export function Dashboard() {
             </div>
             <Link to="/assistant" className="btn-primary"><Bot className="h-4 w-4" aria-hidden="true" /> Ask AirWise AI</Link>
           </div>
-          {data.hourly.length ? (
+          {bestWindow?.start ? (
             <p className="text-xs text-muted">
-              Forecast window shown at {formatHour(findBestWindow(data.hourly, profile).start)} — recheck before leaving because forecasts change.
+              Forecast window shown at {formatHour(bestWindow.start)} — recheck before leaving because forecasts change.
             </p>
           ) : null}
         </div>

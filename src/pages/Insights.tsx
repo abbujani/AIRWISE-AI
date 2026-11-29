@@ -1,13 +1,13 @@
 import { useMemo } from 'react';
-import { Activity, ArrowDownRight, ArrowUpRight, ChartNoAxesColumnIncreasing, Eye, Gauge, Info, UserX } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowUpRight, ChartNoAxesColumnIncreasing, Eye, Gauge, Info, RefreshCw, UserX } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { Card, EmptyState, LoadingState, PageHeader } from '../components/ui';
+import { Card, EmptyState, ErrorPanel, LoadingState, PageHeader } from '../components/ui';
 import { DailyTrend, HourlyTrend } from '../components/charts';
 import { formatDay, formatHour, roundValue } from '../../shared/aqi';
 import { findBestWindow } from '../../shared/planning';
 
 export function Insights() {
-  const { data, loading, error, profile, location, load } = useApp();
+  const { data, loading, refreshing, error, profile, location, load } = useApp();
 
   const observations = useMemo(() => {
     if (!data) return [];
@@ -52,12 +52,15 @@ export function Insights() {
         title="Understand the pattern behind the number"
         description="Explore provider readings over time, see when routines change, and keep ambient air quality clearly separate from personal exposure."
         action={
-          <button type="button" className="btn-secondary" onClick={() => void load(true)}>Refresh readings</button>
+          <button type="button" className="btn-secondary" onClick={() => void load(true)} disabled={refreshing || loading}>
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {refreshing ? 'Refreshing…' : 'Refresh readings'}
+          </button>
         }
       />
 
       {loading && !data ? <LoadingState /> : null}
-      {error ? <p role="alert" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{error}</p> : null}
+      {error ? <div className="mb-5"><ErrorPanel message={error} onRetry={() => void load(true)} /></div> : null}
 
       {data && data.hourly.length ? (
         <div className="space-y-5">

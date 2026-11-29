@@ -43,6 +43,20 @@ describe('application navigation', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /calmer, cleaner home/i })).toBeInTheDocument();
   });
 
+  it('opens the mobile menu, focuses a link and closes it with Escape', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    renderApp();
+    const toggle = screen.getByRole('button', { name: /open navigation menu/i });
+    await user.click(toggle);
+    const menu = screen.getByRole('navigation', { name: /mobile navigation/i });
+    expect(menu).toBeVisible();
+    expect(document.activeElement).toBe(menu.querySelector('a'));
+    await user.keyboard('{Escape}');
+    expect(menu).not.toBeVisible();
+    expect(toggle).toHaveFocus();
+  });
+
   it('renders the landing page call to action', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
     renderApp('/');

@@ -49,7 +49,7 @@ export function Planner() {
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="space-y-5">
             <Card className="overflow-hidden bg-gradient-to-br from-brand-600 to-brand-800 p-6 text-white">
-              <p className="text-xs font-semibold uppercase tracking-widest text-white/70">Today in {plan.location}</p>
+              <p className="text-xs font-semibold uppercase tracking-widest text-white/90">Today in {plan.location}</p>
               <h2 className="mt-2 text-2xl font-bold">{plan.summary}</h2>
               <div className="mt-5 flex flex-wrap gap-2 text-xs">
                 <span className="rounded-full bg-white/15 px-3 py-1.5">Current US AQI: {plan.aqi === null ? 'unavailable' : Math.round(plan.aqi)}</span>

@@ -12,31 +12,43 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
   const [results, setResults] = useState<CityResult[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [stateName, setStateName] = useState(DEFAULT_BROWSE_STATE.name);
+  const [activeIndex, setActiveIndex] = useState(0);
   const debounced = useDebouncedValue(query.trim(), 320);
   const wrapper = useRef<HTMLDivElement>(null);
   const baseId = useId();
   const listId = `${baseId}-results`;
   const panelId = `${baseId}-panel`;
   const selectedState = INDIAN_STATES.find((state) => state.name === stateName) ?? DEFAULT_BROWSE_STATE;
+  const activeResult = results.length ? results[Math.min(activeIndex, results.length - 1) ?? 0] : undefined;
 
   useEffect(() => {
     if (debounced.length < 2) {
       setResults([]);
+      setSearchError(null);
       setBusy(false);
+      setActiveIndex(0);
       return;
     }
     let active = true;
     setBusy(true);
+    setSearchError(null);
     api
       .places(debounced)
       .then((places) => {
-        if (active) setResults(places);
+        if (active) {
+          setResults(places);
+          setActiveIndex(0);
+        }
       })
       .catch(() => {
-        if (active) setResults([]);
+        if (active) {
+          setResults([]);
+          setSearchError('City search is unavailable right now. Try again or browse by state.');
+        }
       })
       .finally(() => {
         if (active) setBusy(false);
@@ -58,6 +70,7 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
     selectLocation(city);
     setQuery('');
     setResults([]);
+    setSearchError(null);
     setLocationError(null);
     setOpen(false);
   };
@@ -83,6 +96,7 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
               latitude,
               longitude,
             });
+            setLocationError('Place lookup was unavailable, so your coordinates are shown without a city name.');
           })
           .finally(() => setLocating(false));
       },
@@ -106,6 +120,17 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
     });
   };
 
+  const showResults = open && debounced.length >= 2;
+  const statusText = busy
+    ? 'Searching cities'
+    : searchError
+      ? 'City search unavailable'
+      : showResults && results.length
+        ? `${results.length} cities found`
+        : showResults
+          ? 'No cities found'
+          : '';
+
   return (
     <div ref={wrapper} className={`relative ${compact ? 'w-full' : 'w-full max-w-sm'}`}>
       <label htmlFor={baseId} className="sr-only">
@@ -119,20 +144,44 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
+            setActiveIndex(0);
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') setOpen(false);
-            if (event.key === 'Enter' && results[0]) choose(results[0]);
+            if (event.key === 'Escape') {
+              setOpen(false);
+              return;
+            }
+            if (!results.length) return;
+            const last = results.length - 1;
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setOpen(true);
+              setActiveIndex((index) => (index >= last ? 0 : index + 1));
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setOpen(true);
+              setActiveIndex((index) => (index <= 0 ? last : index - 1));
+            } else if (event.key === 'Home') {
+              event.preventDefault();
+              setActiveIndex(0);
+            } else if (event.key === 'End') {
+              event.preventDefault();
+              setActiveIndex(last);
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              if (activeResult) choose(activeResult);
+            }
           }}
           placeholder={`Search city or area (current: ${location.name})`}
-          className="input pl-9 pr-16"
+          className="input pl-9 pr-20"
           autoComplete="off"
           role="combobox"
           aria-expanded={open}
-          aria-controls={panelId}
+          aria-controls={showResults ? listId : panelId}
           aria-autocomplete="list"
+          aria-activedescendant={showResults && activeResult ? `${listId}-option-${Math.min(activeIndex, results.length - 1)}` : undefined}
         />
         {query ? (
           <button
@@ -140,8 +189,9 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
             onClick={() => {
               setQuery('');
               setResults([]);
+              setSearchError(null);
             }}
-            className="absolute right-10 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted hover:text-ink"
+            className="absolute right-9 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-md text-muted hover:text-ink"
             aria-label="Clear city search"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -151,7 +201,7 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
           type="button"
           onClick={useCurrentLocation}
           disabled={locating}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-brand-600 hover:text-brand-700 disabled:opacity-60 dark:text-brand-300"
+          className="absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-md text-brand-600 hover:text-brand-700 disabled:opacity-60 dark:text-brand-300"
           aria-label={locating ? 'Finding your current location' : 'Use my current location'}
           title={locating ? 'Finding your location…' : 'Use my current location'}
         >
@@ -164,18 +214,28 @@ export function LocationSearch({ compact = false }: { compact?: boolean }) {
           id={panelId}
           className="absolute z-30 mt-2 max-h-80 w-full overflow-auto rounded-xl border border-line bg-surface p-1 shadow-lift"
         >
+          <p role="status" aria-live="polite" className="sr-only">{statusText}</p>
           {debounced.length >= 2 ? (
             <ul id={listId} role="listbox" aria-label="City results">
               {busy ? <li className="px-3 py-2 text-sm text-muted">Searching…</li> : null}
-              {!busy && results.length === 0 ? (
+              {!busy && searchError ? (
+                <li className="px-3 py-2 text-sm text-amber-700 dark:text-amber-300">{searchError}</li>
+              ) : null}
+              {!busy && !searchError && results.length === 0 ? (
                 <li className="px-3 py-2 text-sm text-muted">No matching cities found. Try a nearby city or area.</li>
               ) : null}
-              {results.map((city) => (
-                <li key={city.id} role="option" aria-selected={false}>
+              {results.map((city, index) => (
+                <li key={city.id}>
                   <button
+                    id={`${listId}-option-${index}`}
                     type="button"
+                    role="option"
+                    aria-selected={activeResult === city}
                     onClick={() => choose(city)}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-elevated"
+                    onMouseEnter={() => setActiveIndex(index)}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${
+                      activeResult === city ? 'bg-elevated' : 'hover:bg-elevated'
+                    }`}
                   >
                     <MapPin className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-300" aria-hidden="true" />
                     <span className="min-w-0">
